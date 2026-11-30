@@ -95,6 +95,7 @@ jobs:
           app: biblestudy
           digest: ${{ needs.image.outputs.digest }}
           token: ${{ secrets.INFRA_DISPATCH_TOKEN }}
+          infra-repository: AbsoluteZeroDev/SubZeroDev.Infra
 
       - name: Checkout
         if: vars.PUBLIC_URL != ''

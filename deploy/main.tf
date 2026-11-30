@@ -49,6 +49,12 @@ provider "github" {
   owner = "The-Running-Dev" # GITHUB_TOKEN
 }
 
+# SubZeroDev.Infra has another owner, so the app record is written through this provider, not the module's.
+provider "github" {
+  alias = "infra"
+  owner = "AbsoluteZeroDev" # GITHUB_TOKEN
+}
+
 provider "portainer" {
   endpoint = var.portainer_url
   api_key  = var.portainer_api_key
@@ -59,7 +65,7 @@ provider "portainer" {
 }
 
 module "app" {
-  source = "git::https://github.com/The-Running-Dev/SubZeroDev.Infra.git//modules/app?ref=v2.0.0"
+  source = "git::https://github.com/The-Running-Dev/SubZeroDev.Infra.git//modules/app?ref=v2.2.0"
 
   name          = "biblestudy" # The existing Portainer stack name; Portainer passes it as the compose project, which names the volumes
   repository    = "The-Running-Dev/SubZeroDev.BibleStudy"
@@ -89,6 +95,22 @@ module "app" {
   dispatch_token  = var.dispatch_token # stored as INFRA_DISPATCH_TOKEN; starts the Infra deploy workflow
   git_credentials = null               # the repository is public
   registry_ids    = [1]                # the shared ghcr.io registry
+
+  write_app_record = false # written below, through github.infra
+}
+
+# The record Infra's deploy workflow validates every dispatch against.
+resource "github_actions_environment_variable" "app" {
+  provider      = github.infra
+  repository    = split("/", module.app.app_record.repository)[1]
+  environment   = module.app.app_record.environment
+  variable_name = module.app.app_record.variable_name
+  value         = module.app.app_record.value
+}
+
+moved {
+  from = module.app.github_actions_environment_variable.app[0]
+  to   = github_actions_environment_variable.app
 }
 
 # Adopt what already exists, so nothing is recreated. The provider forces a replacement of the stack
@@ -104,7 +126,7 @@ import {
 }
 
 import {
-  to = module.app.github_actions_variable.deploy_enabled
+  to = module.app.github_actions_variable.deploy_enabled[0]
   id = "SubZeroDev.BibleStudy:DEPLOY_ENABLED"
 }
 
