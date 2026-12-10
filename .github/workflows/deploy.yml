@@ -1,7 +1,7 @@
 name: Deploy
 
 # Every merge to main publishes the drilled image and asks the Infra repository's deploy workflow (D38) to
-# deploy it by digest. The Portainer credentials live only there; this repository holds INFRA_DISPATCH_TOKEN
+# deploy it by digest. The Portainer credentials live only there; this repository holds INFRA_DISPATCH_APP_CLIENT_ID and INFRA_DISPATCH_APP_KEY
 # (production environment), written with the rest of the stack's configuration by deploy/ (OpenTofu).
 # docs/deploy.md has the setup.
 on:
@@ -89,12 +89,20 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: infra
+        with:
+          client-id: ${{ vars.INFRA_DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INFRA_DISPATCH_APP_KEY }}
+          owner: AbsoluteZeroDev
+          repositories: SubZeroDev.Infra
+          permission-actions: write
       # Infra validates the digest and revision, deploys it and waits until /__health reports this commit.
       - uses: The-Running-Dev/GitHub-ActionTemplates/actions/infra-deploy@c71f9720badd37b94b96da0c77633acc3a113647 # v2.2.0
         with:
           app: biblestudy
           digest: ${{ needs.image.outputs.digest }}
-          token: ${{ secrets.INFRA_DISPATCH_TOKEN }}
+          token: ${{ steps.infra.outputs.token }}
           infra-repository: AbsoluteZeroDev/SubZeroDev.Infra
 
       - name: Checkout
