@@ -1,6 +1,6 @@
 # Deploying to the VPS
 
-The app runs on the owner's VPS as a Portainer Git stack defined by [compose.yaml](../compose.yaml). On every merge to `main`, GitHub Actions builds and drills the image, publishes `ghcr.io/the-running-dev/subzerodev.biblestudy:<sha>` and `:latest`, then starts the Infra deploy workflow (`INFRA_DISPATCH_TOKEN`) with the image digest, which redeploys the stack through Portainer and waits until `/__health` reports that commit. The `deploy` job runs only when the repository variable `DEPLOY_ENABLED` is `true`.
+The app runs on the owner's VPS as a Portainer Git stack defined by [compose.yaml](../compose.yaml). On every merge to `main`, GitHub Actions builds and drills the image, publishes `ghcr.io/the-running-dev/subzerodev.biblestudy:<sha>` and `:latest`, then starts the Infra deploy workflow (`INFRA_DISPATCH_APP_CLIENT_ID` and `INFRA_DISPATCH_APP_KEY`) with the image digest, which redeploys the stack through Portainer and waits until `/__health` reports that commit. The `deploy` job runs only when the repository variable `DEPLOY_ENABLED` is `true`.
 
 ## The stack
 
@@ -23,7 +23,7 @@ These are account and server settings, so they are the owner's to make. Nothing 
 2. **The proxy network exists** on the VPS. The stack expects `proxy-net`; set `PROXY_NETWORK` if yours is named differently. It is declared external, so the stack fails to start rather than create a network the proxy cannot reach.
 3. **The hostname resolves and is routed.** Add the DNS record for `biblestudy.subzerodev.com` and a proxy route from it to `http://biblestudy-app:3000`, with TLS terminated at the proxy. The route must pass WebSocket upgrades (`/ws`, `/connector`).
 4. **Create the stack and tunnel:** the stack, its Cloudflare tunnel and DNS record are managed by OpenTofu from [deploy/](../deploy/README.md) (Portainer Git stack on `refs/heads/main`, compose files `compose.yaml` and `compose.tunnel.yaml`). Nothing is published on the host.
-5. **Configure automatic deploys:** `deploy/` also writes `INFRA_DISPATCH_TOKEN` to the repository `production` environment and sets `DEPLOY_ENABLED`. There is no Portainer webhook. `PUBLIC_URL` = `https://<hostname>` is optional: when set, the deploy also waits up to five minutes for the site to serve the merged commit.
+5. **Configure automatic deploys:** `deploy/` also writes `INFRA_DISPATCH_APP_CLIENT_ID` and `INFRA_DISPATCH_APP_KEY` to the repository `production` environment and sets `DEPLOY_ENABLED`. There is no Portainer webhook. `PUBLIC_URL` = `https://<hostname>` is optional: when set, the deploy also waits up to five minutes for the site to serve the merged commit.
 6. **Import the text** once the stack is up, from the VPS shell:
 
    ```bash

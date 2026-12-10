@@ -25,8 +25,13 @@ variable "cf_access_client_secret" {
   sensitive = true
 }
 
-variable "dispatch_token" {
-  description = "Token with Actions write on the Infra repository only; the deploy job uses it to start the Infra deploy workflow."
+variable "dispatch_app_client_id" {
+  description = "Client ID (Iv...) of the GitHub App with only Actions: read and write on SubZeroDev.Infra; the deploy job mints a token from it to start the Infra deploy workflow."
+  type        = string
+}
+
+variable "dispatch_app_private_key" {
+  description = "That App's whole private key (.pem). tofu.ps1 reads it from the file DISPATCH_APP_KEY_PATH names."
   type        = string
   sensitive   = true
 }
