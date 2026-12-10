@@ -98,7 +98,7 @@ jobs:
           repositories: SubZeroDev.Infra
           permission-actions: write
       # Infra validates the digest and revision, deploys it and waits until /__health reports this commit.
-      - uses: The-Running-Dev/GitHub-ActionTemplates/actions/infra-deploy@c71f9720badd37b94b96da0c77633acc3a113647 # v2.2.0
+      - uses: The-Running-Dev/GitHub-ActionTemplates/actions/infra-deploy@ffa76bffcfe6277cfb136c263efa8c1eec34158d # v2.5.0
         with:
           app: biblestudy
           digest: ${{ needs.image.outputs.digest }}
