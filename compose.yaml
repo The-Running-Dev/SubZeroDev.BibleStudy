@@ -78,8 +78,7 @@ services:
       db:
         condition: service_healthy
 
-  # Named for this app rather than `app`: Compose gives every service its name as an alias on each network
-  # it joins, and the name stays unambiguous wherever the connector resolves it.
+  # The `biblestudy-app` alias below is the tunnel's target (deploy/main.tf), so the route is unchanged.
   biblestudy:
     <<: *app
     volumes:
