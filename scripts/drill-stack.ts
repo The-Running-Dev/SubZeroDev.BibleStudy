@@ -21,7 +21,6 @@ const root = join(import.meta.dirname, '..');
 const run = randomBytes(3).toString('hex');
 const projectA = `bsdrill-${run}-a`;
 const projectB = `bsdrill-${run}-b`;
-const proxyNetwork = `bsdrill-${run}-proxy`;
 const work = mkdtempSync(join(tmpdir(), 'bsdrill-'));
 const backupDir = join(work, 'backups');
 const migrationsDir = join(work, 'migrations');
@@ -59,7 +58,6 @@ function writeEnv(image: string): void {
     CONNECTOR_TOKEN: secret(),
     BIBLESTUDY_IMAGE: image,
     BIBLESTUDY_PULL_POLICY: 'never',
-    PROXY_NETWORK: proxyNetwork,
     BACKUP_DIR: backupDir,
   };
   const out = lines.filter((line) => !/^\s*#/.test(line) && line.includes('=')).filter((line) => !(line.split('=')[0]! in overrides));
@@ -146,7 +144,6 @@ try {
   rmSync(backupDir, { recursive: true, force: true });
   mkdirSync(backupDir, { recursive: true });
   if (process.platform !== 'win32') chmodSync(backupDir, 0o777);
-  docker(['network', 'create', proxyNetwork], { quiet: true });
 
   // 1. Up with the example values; the image's health check is a GET of /__health, which queries the database.
   compose(projectA, ['up', '-d', '--wait', '--wait-timeout', '180']);
@@ -229,7 +226,6 @@ try {
 } finally {
   if (!args.keep) {
     for (const project of [projectA, projectB]) compose(project, ['down', '-v', '--remove-orphans'], { allowFail: true, quiet: true });
-    docker(['network', 'rm', proxyNetwork], { allowFail: true, quiet: true });
     // The backup runs wrote as the image's user, which on Linux may not be the user running the drill.
     if (image) docker(['run', '--rm', '--entrypoint', 'sh', '-v', `${backupDir}:/b`, image, '-c', 'rm -rf /b/* /b/.[!.]*'], { allowFail: true, quiet: true });
     if (brokenImage) docker(['image', 'rm', brokenImage], { allowFail: true, quiet: true });

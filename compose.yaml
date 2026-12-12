@@ -8,11 +8,8 @@
 # Portainer feeds them into the ${...} interpolation and writes no .env file, so no service uses
 # env_file. Running it by hand, copy stack.env.example to a git-ignored .env next to this file.
 #
-# Operator prerequisites (docs/deploy.md):
-#   - the reverse proxy's network exists (default proxy-net); it is external, so Compose fails fast
-#     instead of creating an isolated network the proxy cannot reach;
-#   - the proxy routes the app hostname to biblestudy-app:3000 and terminates TLS;
-#   - the DNS record for the hostname.
+# The app and its tunnel connector (compose.tunnel.yaml) share the stack's own `edge` network, which no
+# other stack joins; the tunnel routes the app hostname to biblestudy-app:3000 over it (deploy/main.tf).
 
 name: subzerodev-biblestudy
 
@@ -36,7 +33,7 @@ x-app: &app
     PUBLIC_URL: "${PUBLIC_URL:?Set PUBLIC_URL}"
     OWNER_EMAIL: "${OWNER_EMAIL:-}"
     COOKIE_SECURE: "${COOKIE_SECURE:-true}"
-    # One proxy hop in front: the reverse proxy on proxy-net.
+    # One proxy hop in front: the tunnel connector on the stack's `edge` network.
     TRUST_PROXY: "${TRUST_PROXY:-1}"
     AOLAB_BASE_URL: "${AOLAB_BASE_URL:-https://bible.helloao.org}"
     ASSISTANT_OWNER_EMAIL: "${ASSISTANT_OWNER_EMAIL:-}"
@@ -82,15 +79,15 @@ services:
         condition: service_healthy
 
   # Named for this app rather than `app`: Compose gives every service its name as an alias on each network
-  # it joins, and another stack on the shared proxy network with an `app` would share that name.
+  # it joins, and the name stays unambiguous wherever the connector resolves it.
   biblestudy:
     <<: *app
     volumes:
       - media:/app/data/media
-    # No published port: the reverse proxy reaches it over the proxy network by this alias.
+    # No published port: the tunnel connector reaches it over `edge` by this alias.
     networks:
       internal:
-      proxy:
+      edge:
         aliases:
           - biblestudy-app
     depends_on:
@@ -133,6 +130,5 @@ volumes:
 
 networks:
   internal:
-  proxy:
-    name: "${PROXY_NETWORK:-proxy-net}"
-    external: true
+  # Not `internal`: the connector on it has to reach Cloudflare.
+  edge:
