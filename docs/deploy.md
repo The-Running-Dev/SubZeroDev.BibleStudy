@@ -8,7 +8,7 @@ The app runs on the owner's VPS as a Portainer Git stack defined by [compose.yam
 |---|---|
 | `db` | PostgreSQL 17 on the named volume `db`. Reachable only from the stack's own network. |
 | `migrate` | Runs the migrations once, each in one transaction, then exits. |
-| `biblestudy` | The web server. Joins the reverse proxy's network as `biblestudy-app:3000`. Keeps recordings on the named volume `media`. Publishes no port. |
+| `biblestudy` | The web server. Reached by the tunnel connector as `biblestudy-app:3000` on the stack's own `edge` network. Keeps recordings on the named volume `media`. Publishes no port. |
 | `backup` | Writes a backup at start when the newest is more than a day old, then every day at `BACKUP_AT` (UTC), and keeps the newest `BACKUP_KEEP`. Its health check is unhealthy once the newest run is older than `BACKUP_HEALTH_HOURS` (default 26). |
 
 The app also migrates on start and exits non-zero if that fails, before it listens, so nothing ever serves a half-migrated schema. The image's health check is `GET /__health`, which answers 503 while the database cannot. Portainer then shows the app unhealthy; the restart policy acts on an exit only, so the app is not restarted, and it serves again once the database is back.
@@ -20,16 +20,14 @@ The app also migrates on start and exits non-zero if that fails, before it liste
 These are account and server settings, so they are the owner's to make. Nothing in the repository makes them.
 
 1. **The image is pullable.** The first run of `deploy.yml` creates the GHCR package `subzerodev.biblestudy`. Either make the package public (GitHub → the package → Package settings → Change visibility), or add GHCR as a registry in Portainer with a personal access token that has `read:packages`.
-2. **The proxy network exists** on the VPS. The stack expects `proxy-net`; set `PROXY_NETWORK` if yours is named differently. It is declared external, so the stack fails to start rather than create a network the proxy cannot reach.
-3. **The hostname resolves and is routed.** Add the DNS record for `biblestudy.subzerodev.com` and a proxy route from it to `http://biblestudy-app:3000`, with TLS terminated at the proxy. The route must pass WebSocket upgrades (`/ws`, `/connector`).
-4. **Create the stack and tunnel:** the stack, its Cloudflare tunnel and DNS record are managed by OpenTofu from [deploy/](../deploy/README.md) (Portainer Git stack on `refs/heads/main`, compose files `compose.yaml` and `compose.tunnel.yaml`). Nothing is published on the host.
-5. **Configure automatic deploys:** `deploy/` also writes `INFRA_DISPATCH_APP_CLIENT_ID` and `INFRA_DISPATCH_APP_KEY` to the repository `production` environment and sets `DEPLOY_ENABLED`. There is no Portainer webhook. `PUBLIC_URL` = `https://<hostname>` is optional: when set, the deploy also waits up to five minutes for the site to serve the merged commit.
-6. **Import the text** once the stack is up, from the VPS shell:
+2. **Create the stack and tunnel:** the stack, its Cloudflare tunnel and DNS record are managed by OpenTofu from [deploy/](../deploy/README.md) (Portainer Git stack on `refs/heads/main`, compose files `compose.yaml` and `compose.tunnel.yaml`). Nothing is published on the host.
+3. **Configure automatic deploys:** `deploy/` also writes `INFRA_DISPATCH_APP_CLIENT_ID` and `INFRA_DISPATCH_APP_KEY` to the repository `production` environment and sets `DEPLOY_ENABLED`. There is no Portainer webhook. `PUBLIC_URL` = `https://<hostname>` is optional: when set, the deploy also waits up to five minutes for the site to serve the merged commit.
+4. **Import the text** once the stack is up, from the VPS shell:
 
    ```bash
    docker exec "$(docker ps -q --filter label=com.docker.compose.project=subzerodev-biblestudy --filter label=com.docker.compose.service=biblestudy)" node src/server/content/import-cli.ts --translation BSB
    ```
-7. **Import CSB XML for all signed-in readers.** Ben supplied the scraped XML; it stays outside git and the image. Every signed-in account can read/download imported chapters, without group membership or a configured `OWNER_EMAIL`. `CSB_IMPORTED_ACCESS` is removed; an old value in the stack environment is ignored and may be removed. See [ADR-0004](decisions/0004-shared-imported-csb.md). Copy the folder of `NN-Book.xml` files to the VPS (for example `scp -r bibles/CSB vps:/tmp/CSB`), then copy it into the app, import it, and delete both copies:
+5. **Import CSB XML for all signed-in readers.** Ben supplied the scraped XML; it stays outside git and the image. Every signed-in account can read/download imported chapters, without group membership or a configured `OWNER_EMAIL`. `CSB_IMPORTED_ACCESS` is removed; an old value in the stack environment is ignored and may be removed. See [ADR-0004](decisions/0004-shared-imported-csb.md). Copy the folder of `NN-Book.xml` files to the VPS (for example `scp -r bibles/CSB vps:/tmp/CSB`), then copy it into the app, import it, and delete both copies:
 
    ```bash
    app="$(docker ps -q --filter label=com.docker.compose.project=subzerodev-biblestudy --filter label=com.docker.compose.service=biblestudy)"
@@ -40,7 +38,7 @@ These are account and server settings, so they are the owner's to make. Nothing 
 
    Every signed-in reader can read/download the same imported text. Offline downloads remain stored separately per account, as for BSB; imported-only account scopes are no longer enforced and unscoped copies are no longer purged. Older installed clients must update to use the shared policy. Copies already purged by an older client can be downloaded again. Verify the deployed `/__build-id` and update installed clients before reporting enforcement. The text lives in Postgres from then on, so it survives redeploys and is in the backups. An imported chapter never expires; re-running the import changes only chapters whose text changed. After migration 0014, re-import CSB and ESV once to fill heading levels and cross-reference passages (ADR-0008).
 
-8. **Import ESV once from the downloaded JSON files.** Copy the `bibles/ESV` folder into the app container, then run:
+6. **Import ESV once from the downloaded JSON files.** Copy the `bibles/ESV` folder into the app container, then run:
    ```bash
    docker exec "$app" node src/server/content/import-cli.ts --translation ESV --from /tmp/ESV
    ```
@@ -60,7 +58,6 @@ Set these in the Portainer stack (or a git-ignored `.env` next to `compose.yaml`
 | `OWNER_EMAIL` | no | The account used for group creation. It does not restrict content; imported CSB works when unset. |
 | `ASSISTANT_OWNER_EMAIL`, `CONNECTOR_TOKEN` | no | The study assistant (S6). Without them it shows offline. |
 | `BIBLESTUDY_IMAGE` | no | Pin a build, `ghcr.io/the-running-dev/subzerodev.biblestudy:<sha>`, for a rollback. |
-| `PROXY_NETWORK` | no | Default `proxy-net`. |
 | `BACKUP_AT`, `BACKUP_KEEP` | no | Default `03:30` (UTC) and `14` runs. |
 | `BACKUP_HEALTH_HOURS` | no | Default `26`: how old the newest run may be before the backup service reports unhealthy. |
 | `BACKUP_DIR` | no | A host path for the backups instead of the `backups` volume, so the host's own off-site sync can pick them up. It must be writable by uid 1000. |

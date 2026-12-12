@@ -1,5 +1,5 @@
-# Cloudflare Tunnel connector for the VPS. It joins the proxy network, where `biblestudy-app` already lives,
-# so nothing is published on the host. TUNNEL_TOKEN comes from the stack environment (deploy/, OpenTofu).
+# Cloudflare Tunnel connector for the VPS. It joins the stack's `edge` network (declared in compose.yaml),
+# where `biblestudy-app` lives, so nothing is published on the host. TUNNEL_TOKEN comes from the stack environment (deploy/, OpenTofu).
 # Layer it over compose.yaml.
 services:
   cloudflared:
@@ -16,11 +16,6 @@ services:
       driver: json-file
       options: { max-size: 10m, max-file: "3" }
     networks:
-      - proxy
+      - edge
     depends_on:
       - biblestudy
-
-networks:
-  proxy:
-    name: "${PROXY_NETWORK:-proxy-net}"
-    external: true

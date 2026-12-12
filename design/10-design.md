@@ -357,7 +357,7 @@ Commands queued while disconnected are dropped, never replayed (DOD-11, DOD-26).
   - a named media volume;
   - a one-shot `migrate` service that the app waits on;
   - a `backup` service: a nightly `pg_dump` plus a media manifest, with a shared deduplicated store for recordings and a restore that checks every checksum first (`docs/deploy.md`).
-- The stack joins the existing `proxy-net`, and the existing reverse proxy terminates TLS for the app hostname, `biblestudy.subzerodev.com`.
+- The app and its Cloudflare tunnel connector share the stack's own `edge` network, which no other stack joins; the tunnel serves `biblestudy.subzerodev.com` and terminates TLS. The stack no longer joins the shared `proxy-net` (Infra issue 30).
 - Migrations run in the `migrate` service, each in one transaction, before the new app starts. Compose stops the old app before it waits on `migrate`, so a failed migration leaves the site down, with nothing applied, until the previous image is redeployed by pinning `BIBLESTUDY_IMAGE` (the drill checks both). The app also migrates on start, before the listener opens, and exits non-zero if that fails, so it never serves a half-migrated schema.
 - `/__build-id` reports the commit for deploy verification. `/__health` runs `SELECT 1` and is the image's health check.
 

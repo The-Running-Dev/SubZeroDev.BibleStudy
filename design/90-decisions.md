@@ -7,6 +7,11 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 ---
 
+### 2026-12-12 — The stack leaves proxy-net for a network of its own
+- **Context:** Infra issue 30 (slice S15) moves each app off the shared `proxy-net`, with BibleStudy as the pilot. Only the app and its tunnel connector used it; nothing in another stack calls BibleStudy by container name.
+- **Chosen:** A Compose-owned `edge` network for `biblestudy` (alias `biblestudy-app`) and `cloudflared`, not `internal` because the connector reaches Cloudflare. `internal` stays as it is. `PROXY_NETWORK` is removed.
+- **Rejected:** putting the connector on `internal`, which would let it reach PostgreSQL and would need that network opened to the internet. A fixed `name:` for `edge`, which only a network shared across stacks needs.
+
 ### 2026-11-17 — Scripture in verse tables; API.Bible removed
 - **Context:** The owner has the CSB and ESV files and asked to drop the API key path, and to keep the text in Postgres as content, chapters and verses. The text will rarely if ever change.
 - **Chosen:** Remove API.Bible (client, Fair Use reporting, `APIBIBLE_*`, `not_configured`, `expires_at`, `fums_token`). Add `canon`, `verses` (`BBCCCVVV` ref, full-text search), `headings` (with level) and `verse_notes` (footnote or cross reference). `chapters.content` stays the served copy. Each import rewrites a chapter and its rows in one transaction. See [ADR-0008](../docs/decisions/0008-verse-tables.md).
