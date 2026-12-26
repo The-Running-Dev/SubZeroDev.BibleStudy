@@ -12,7 +12,7 @@ import { contentHash, normalizeChapter, serializeContent } from '../../src/serve
 import { plainText, servedContent } from '../../src/server/content/text.ts';
 import { deriveStarts, type TimingFile } from '../../src/server/content/timing.ts';
 import { sha256Hex } from '../../src/server/platform/secrets.ts';
-import { matchVerses, type TranscriptWord } from './match.ts';
+import { byNumber, matchVerses, type TranscriptWord } from './match.ts';
 
 // Smallest first: of two starts that agree, the larger model's is used.
 const models: [string, string, string] = ['base.en', 'small.en', 'medium.en'];
@@ -61,6 +61,7 @@ for (const chapter of chapters) {
       await rm(audioPath, { force: true });
     }
     const [base, small, medium] = heard.transcripts.map((t) => matchVerses(content.verses.map((v) => v.text), t));
+    const numbers = content.verses.map((v) => v.number);
     const file: TimingFile = {
       version: 1,
       mediaSha256,
@@ -68,10 +69,11 @@ for (const chapter of chapters) {
       bookId,
       chapter,
       narratorId,
-      verseCount: content.verses.length,
+      // The server counts a chapter's verses by its last verse number.
+      verseCount: numbers[numbers.length - 1],
       tool: { name: 'faster-whisper', version: heard.version, models },
       wordMatch: [base.wordMatch, small.wordMatch, medium.wordMatch],
-      modelStarts: [base.starts, small.starts, medium.starts],
+      modelStarts: [byNumber(numbers, base.starts), byNumber(numbers, small.starts), byNumber(numbers, medium.starts)],
       overrides: old?.contentSha256 === contentSha256 ? old.overrides : {},
     };
     await writeFile(out, `${JSON.stringify(file, null, 1)}\n`);
