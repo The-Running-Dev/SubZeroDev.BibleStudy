@@ -108,8 +108,14 @@ All server entities are persisted in PostgreSQL unless marked *in-memory*. Ident
   - `bytes`, `durationSeconds`, `mimeType`, `sourceUrl`, `importedAt`
   - `timing`: nullable ordered verse start times in seconds
   - `timingStatus`: `verified` | `absent` | `rejected`, plus `timingReason`
+  - `timingContentSha256`: the chapter text the timing belongs to
+  - `timingOrigin`: `source` | `measured`, and `timingApplicationId` when measured (S21)
 - Unique on `(translationId, bookId, chapter, narratorId)`.
 - `timingStatus` is derived at import: `verified` only when the timing has exactly `verseCount` entries, strictly increases and ends before `durationSeconds`. Otherwise the timing is stored as `rejected` with a reason and never used (DOD-10).
+
+**TimingApplication** (S21)
+- Fields: `id`, `manifestId`, `recordingId`, `mediaSha256`, `contentSha256`, `fileSha256`, `file` (the whole timing file), `starts`, `appliedAt`.
+- Append-only. One row for each timing file that changed a recording.
 
 **ImportManifest**
 - Fields: `id`, `startedAt`, `finishedAt`, `scope`, `sourceVersions`, and per-item results with checksums.
@@ -131,6 +137,7 @@ All server entities are persisted in PostgreSQL unless marked *in-memory*. Ident
   - `positionSeconds`, `anchorServerTimeMs`, `rate`
   - `manualVerse` (used when `mode = manual`)
   - `changedBy`, `changedAt`
+  - `timingPin`: nullable media hash and verse starts, written by applied commands (S21)
 - The current position is derived, never stored while playing: `positionSeconds + (now − anchorServerTimeMs) / 1000 × rate`, clamped to the range end.
 
 **SessionCommand**
@@ -225,7 +232,7 @@ The server is one deployable split into modules that talk only through each modu
 | `mail` | EmailJob outbox, SMTP transport, retry loop | `platform` | `enqueueEmail`, delivery worker |
 | `identity` | Users, LoginCodes, AuthSessions, profile edits | `platform`, `mail`, `groups` (sign-in accepts the invitation) | sign-in flow, `authenticate(request)`, profile API |
 | `groups` | Group, Membership, Invitation, the authorization rules | `platform` | `requireMember`, `requireOwner`, invitation API |
-| `content` | Translations, Chapters, Narrators, Recordings, import, media serving, CSB refresh | `platform` | catalog/chapter/media API, `resolveRecording`, importer CLI |
+| `content` | Translations, Chapters, Narrators, Recordings, TimingApplications, import, media serving, CSB refresh | `platform` | catalog/chapter/media API, `resolveRecording`, importer CLI |
 | `schedule` | Occurrences, time-zone math | `platform`, `groups`, `identity` (time-zone validation), `reminders` (suppressing a changed meeting's deliveries) | occurrence API, `localizeOccurrence` |
 | `reminders` | ReminderPreference, ReminderDelivery, the reminder tick | `platform`, `schedule`, `groups`, `mail`, `progress` | preferences API, scheduler |
 | `progress` | GroupProgress | `platform`, `groups` | `currentStoppingPoint`, `confirmStoppingPoint` |
@@ -516,27 +523,76 @@ Commands queued while disconnected are dropped, never replayed (DOD-11, DOD-26).
 
 ## Verse timing made by us (S21)
 
-AO Lab has published no verse timing for BSB since 2026-11-17, so a newly imported recording has `timingStatus = 'absent'`. We make the timing ourselves, offline, from the same audio files. Proposed: D-2026-12-26-01.
+AO Lab has published no verse timing for BSB since 2026-11-17, so a newly imported recording has `timingStatus = 'absent'`. We make the timing ourselves, offline, from the same audio files. Proposed: D-2026-12-26-01, as revised by D-2026-12-26-03.
 
-- **Aligner** (`tools/align/`, Python with pinned versions, run on the owner's PC, never in the app or its image):
-  - downloads each chapter's recording and text from AO Lab;
-  - transcribes it with two Whisper models (`base.en`, `small.en`) and word timestamps;
-  - matches each transcript to the chapter's words and takes each verse's first matched word as its start;
-  - writes one timing file per recording, named by the audio's SHA-256, with both models' starts, the chosen starts, each model's word match and the tool and model versions.
-- **Acceptance per verse.** The models agree within 1 s: the `small.en` start is chosen. Otherwise the verse is flagged, and the file is not usable until the owner writes a start for it under `overrides`.
-- **Import.** `import-content --timings <folder>` applies a file only to the recording whose `mediaSha256` it names. The existing validation (I-13) decides `verified` or `rejected`. No file with a flagged verse, or with a word match under 0.95, is applied.
-- **Keeping it.** A later audio import of the same audio bytes that finds no source timing keeps the stored timing. Without this rule a re-run of `--audio` would erase it.
+A **verse start** is the onset of the verse's first spoken word.
+
+### Aligner
+
+`tools/align/`, run on the owner's PC from a clone of this repository, never in the app or its image.
+
+- **Text.** A small Node step fetches each chapter from AO Lab and normalizes it with the importer's own code, so it yields the same `contentSha256` the server stores (I-10).
+- **Transcripts.** Python, with pinned versions, transcribes the recording with two Whisper models (`base.en`, `small.en`) and word timestamps.
+- **A model's start for a verse** exists only when the verse's first two words match two adjacent transcript words (one word for a one-word verse). The start is the timestamp of the first of them. A later matched word is never used in its place: a verse whose opening was missed has no start.
+- **Output.** One timing file per recording, named by the audio's SHA-256: the audio and text hashes, each model's starts and word match, the owner's `overrides`, and the tool and model versions. It holds no chosen starts.
+
+### Acceptance
+
+The importer derives each verse's start; the file cannot assert one.
+
+1. The owner's override, when the verse has one.
+2. Otherwise the `small.en` start, when both models have one and they are within 1 s.
+3. Otherwise there is none, and the file is refused until the owner writes an override.
+
+A file is also refused when either word match is under 0.95, when its identity does not match the stored recording and chapter, or when the derived starts fail I-13. A refused file changes nothing. `--timings` never stores a `rejected` timing, and any refusal makes the command exit non-zero.
+
+### Applying a file
+
+`import-content --timings <folder>` applies each file in one transaction:
+
+1. Lock the chapter row, then the recording row.
+2. Check, under those locks, that the recording's `mediaSha256` and the chapter's `contentSha256` are the ones the file names, along with its book, chapter, narrator and verse count.
+3. Write the recording's timing and one TimingApplication row.
+
+An audio import and a text import take the same row locks, so neither can change what was checked before the commit.
+
+### Timing and the text it measured
+
+Every stored timing records the `contentSha256` it belongs to. A file supplies it; timing from the source takes the chapter's hash at the time of the audio import. It is served as `verified` only while the chapter still has that hash. After a text import that changes a chapter, its recordings read `rejected` ("the text changed since this timing was measured") until they are aligned again.
+
+### Timing under a live study
+
+A study session **pins** the timing it plays by: the media hash and verse starts, stored with its playback state.
+
+- A pin is written only by an applied command (or the session's creation), from the recording as it is then. It goes out with that revision, so every client at one revision has the same verse bounds.
+- A timing import writes nothing to sessions. A running study keeps its pin until the next applied command.
+- A session still waiting for its recording has no pin. It reads as having no verse following until a command, normally `play`, pins it.
+- A pin whose media hash is not the recording's is not used.
+
+A text import does not reach into a pinned session either: a study open during one keeps its old bounds until its next command.
+
+### Keeping it, and the record of it
+
+- A later audio import of the same audio bytes replaces a stored timing only with source timing that is itself `verified`. The rule is part of the upsert statement, not a read before it (I-29).
+- A recording says where its timing came from (`source` or `measured`) and, when measured, which TimingApplication.
+- **TimingApplication** is append-only and written with the recording update, so an interrupted run leaves a record of each file it did apply. It holds the whole timing file, its SHA-256 and the derived starts. The database backup carries it.
+- Each run also writes an ImportManifest, with every file applied, unchanged or refused (with the reason).
+
+### Scope and devices
+
+- **Scope.** Romans first (16 chapters, two narrators). Other books use the same commands. `import-content --timing-report` lists each recording's live timing status and fails unless all are `verified`.
 - **Downloads already on a device** keep the timing they were saved with. Downloading the chapter again picks up the new timing.
-- **Scope.** Romans first (16 chapters, two narrators). Other books use the same commands.
 
-**Evidence from a trial on Romans 1, 2026-12-26** (four CPU cores; no hand-marked reference exists, so accuracy is not measured):
+### Evidence from trials on Romans 1, 2026-12-26
 
-| Narrator | Word match, base / small | Verses over 1 s apart | Time, base + small |
-|---|---|---|---|
-| `hays` (317 s) | 0.983 / 1.000 | verse 1 (1.9 s) | 91 s |
-| `souer` (275 s) | 0.977 / 0.999 | verse 14 (6.4 s) | 74 s |
+Four CPU cores. No hand-marked reference exists, so accuracy is not measured.
 
-The trial needed `av<17` with `faster-whisper` 1.2.1.
+| Narrator | Word match, base / small | Verses with no agreed start |
+|---|---|---|
+| `hays` (317 s) | 0.997 / 0.999 | verse 1 (1.9 s apart) |
+| `souer` (275 s) | 0.999 / 0.999 | none |
+
+These rows use the two-word rule above, from a second trial script that is not in the repository; both narrators together took about 3 minutes. Under the same script, the two-word rule and a first-matched-word rule flagged the same verses. The first trial, with a different word-matching script, reported lower word matches and also flagged `souer` verse 14 (6.4 s apart), so the count depends on how `tools/align` matches words. It needed `av<17` with `faster-whisper` 1.2.1.
 
 ## Comparing two translations (S22)
 

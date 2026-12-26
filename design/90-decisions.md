@@ -7,6 +7,23 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 ---
 
+### 2026-12-26 — D-2026-12-26-03 Verse timing after the S21 red team (proposed)
+- **Context:** the owner ruled all ten findings in [the S21 red team](redteam/2026-12-26-10-design.md) defects.
+- **Chosen (proposed, accepted by merging):**
+  - A model's verse start needs the verse's first two words; otherwise there is none (F1).
+  - A timing names the chapter text it measured, and is followed only while the chapter still has it (F2).
+  - A study pins the verse starts it plays by, and only a command changes the pin (F3).
+  - The importer derives the chosen starts; the file no longer carries them (F4).
+  - A file is checked and written under row locks, and anything that would be `rejected` is refused (F5, F6).
+  - Each applied file is kept whole in the database (F7).
+  - Acceptance needs all 32 recordings live and both narrators heard (F8).
+  - Calibration scores the unaided aligner over all 32 verses, a missing start counting against it (F9).
+  - The timing invariant is I-29; I-19 is the stopping-point rule only (F10).
+- **Rejected:** refusing a timing import while a study is active. A study stays active until a member ends it, so an import could wait indefinitely.
+- **Rejected:** having the import CLI revise live sessions. It runs outside the app process, so connected clients would not be told.
+- **Rejected:** keeping the file's chosen starts and checking them against the models' starts. A field the importer can derive is one that can only disagree.
+- **Rejected:** a text fingerprint computed in Python. It would copy the importer's normalization; reusing that code cannot drift from it.
+
 ### 2026-12-26 — D-2026-12-26-01 Verse timing is measured by us (proposed)
 - **Context:** AO Lab publishes no BSB verse timing since 2026-11-17 (checked again 2026-12-26). The owner asked to restore verse highlighting.
 - **Chosen (proposed, accepted by merging):**
