@@ -258,7 +258,7 @@ export async function startOrJoinSession(deps: StudyDeps, userId: string, groupI
       : { bookId: group.start_book_id, chapter: group.start_chapter, startVerse: null, endVerse: null };
     const verse = progress?.ref.verse ?? 1;
     const narratorId = group.narrator_id ?? (await firstNarrator(tx, 'BSB'));
-    const manual = group.shared_translation_id === 'CSB' || !narratorId;
+    const manual = group.shared_translation_id !== 'BSB' || !narratorId;
     const recording = manual ? null : await resolveRecording({ db: tx, mediaDir: deps.mediaDir }, 'BSB', passage, narratorId);
     if (!manual && !recording) waiting = passage;
     // Narration starts at the verse when its timing is known; before that it can only start at the chapter's beginning.
@@ -442,9 +442,10 @@ async function applyTo(q: Queryable, mediaDir: string, draft: Draft, command: Co
     }
 
     case 'set_translation': {
-      if (command.translationId === 'CSB') {
+      // Only BSB has narration; every other translation is followed by marking verses.
+      if (command.translationId !== 'BSB') {
         const verse = draft.mode === 'manual' ? draft.manualVerse : heard ? verseAtSeconds(heard, position) : null;
-        Object.assign(draft, { translationId: 'CSB', mode: 'manual', recording: null, manualVerse: verse ?? draft.passage.startVerse ?? 1 });
+        Object.assign(draft, { translationId: command.translationId, mode: 'manual', recording: null, manualVerse: verse ?? draft.passage.startVerse ?? 1 });
         pauseAt(0);
         return false;
       }
