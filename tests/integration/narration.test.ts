@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { createAoLabSource } from '../../src/server/content/aolab.ts';
 import type { AoBook, AoChapter, ContentSource } from '../../src/server/content/aolab.ts';
 import { createAudioWorker } from '../../src/server/content/audio-worker.ts';
 import { runImport } from '../../src/server/content/import.ts';
 import { importAudio } from '../../src/server/content/narration.ts';
+import { importTimings, timingReport } from '../../src/server/content/timing-import.ts';
+import type { TimingFile } from '../../src/server/content/timing.ts';
 import { sha256Hex } from '../../src/server/platform/secrets.ts';
 import type { Harness } from '../support/harness.ts';
 import { clearMailbox, signIn, startHarness, truncateAll } from '../support/harness.ts';
@@ -181,6 +184,106 @@ describe('narration from a fixture source', () => {
 
     const listed = (await get('/api/content/BSB/JUD/1/recordings')).json();
     assert.deepEqual(listed.recordings.find((r: { narratorId: string }) => r.narratorId === 'souer').timing, { status: 'rejected', reason: 'verse count 24 ≠ 25' });
+  });
+
+  // ---- S21: timing files ----
+
+  async function measured(overrides: Partial<TimingFile> = {}): Promise<TimingFile> {
+    const row = (
+      await h.db.query(
+        `SELECT r.media_sha256, c.content_sha256 FROM recordings r JOIN chapters c USING (translation_id, book_id, chapter)
+         WHERE r.book_id = 'JUD' AND r.narrator_id = 'souer'`,
+      )
+    ).rows[0];
+    const starts = Array.from({ length: 25 }, (_, i) => i * 0.3);
+    return {
+      version: 1,
+      mediaSha256: row.media_sha256,
+      contentSha256: row.content_sha256,
+      bookId: 'JUD',
+      chapter: 1,
+      narratorId: 'souer',
+      verseCount: 25,
+      tool: { name: 'faster-whisper', version: '1.2.1', models: ['base.en', 'small.en', 'medium.en'] },
+      wordMatch: [1, 1, 1],
+      modelStarts: [starts, starts, starts],
+      overrides: {},
+      ...overrides,
+    };
+  }
+
+  async function apply(file: TimingFile) {
+    const folder = mkdtempSync(join(tmpdir(), 'timings-'));
+    writeFileSync(join(folder, `${file.mediaSha256}.json`), JSON.stringify(file));
+    try {
+      return await importTimings({ db: h.db, clock: h.clock }, folder);
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
+  }
+
+  const souerTiming = async () =>
+    (await get('/api/content/BSB/JUD/1/recordings')).json().recordings.find((r: { narratorId: string }) => r.narratorId === 'souer').timing;
+  const report = () => timingReport(h.db, { bookId: 'JUD', chapters: [1] }, ['souer']);
+  const importJude = () => importAudio(deps(), { translationId: 'BSB', bookId: 'JUD', chapters: [1] });
+
+  test('S21.3 a matching file is applied once and verified; a bad one changes nothing', async () => {
+    fixture.timings.set('/api/BSB/JUD/1.souer.timing.json', 'missing');
+    await importJude();
+    assert.equal((await report())[0].status, 'absent');
+
+    const file = await measured();
+    assert.equal((await apply(file)).items[0].status, 'applied');
+    assert.deepEqual(await souerTiming(), { status: 'verified', verseStarts: file.modelStarts[1] });
+    assert.equal((await apply(file)).items[0].status, 'unchanged');
+    const [line] = await report();
+    assert.deepEqual([line.status, line.origin, line.overridden], ['verified', 'measured', []]);
+    assert.equal((await h.db.query('SELECT 1 FROM timing_applications')).rowCount, 1, 'S21.9');
+
+    const flat = Array.from({ length: 25 }, () => 1);
+    const gap = file.modelStarts[0].map((s, i) => (i === 3 ? null : s));
+    const bad: [Partial<TimingFile>, RegExp][] = [
+      [{ mediaSha256: 'f'.repeat(64) }, /no stored JUD 1 souer recording has this audio/],
+      [{ contentSha256: 'f'.repeat(64) }, /text differs/],
+      [{ verseCount: 24, modelStarts: [flat.slice(1), flat.slice(1), flat.slice(1)] }, /verse count 24/],
+      [{ modelStarts: [flat, flat, flat] }, /not after/],
+      [{ modelStarts: [gap, gap, gap] }, /no agreed start for verse 4/],
+      [{ wordMatch: [0.8, 0.9, 1] }, /word match 0\.900/],
+      [{ overrides: { '26': 1 } }, /override 26/],
+    ];
+    for (const [change, reason] of bad) {
+      const summary = await apply({ ...file, ...change });
+      const item = summary.items[0];
+      assert.equal(summary.status, 'failed');
+      assert.ok(item.status === 'refused', JSON.stringify(change));
+      assert.match(item.reason, reason);
+      assert.deepEqual(await souerTiming(), { status: 'verified', verseStarts: file.modelStarts[1] });
+    }
+  });
+
+  test('S21.4 an audio re-run keeps measured timing, unless the source publishes a valid one', async () => {
+    fixture.timings.set('/api/BSB/JUD/1.souer.timing.json', 'missing');
+    await importJude();
+    const file = await measured();
+    await apply(file);
+    for (const published of ['missing', [1, 2]]) {
+      fixture.timings.set('/api/BSB/JUD/1.souer.timing.json', published);
+      const summary = await importJude();
+      const item = summary.items.find((i) => i.narratorId === 'souer')!;
+      assert.ok(item.status === 'unchanged' && item.timingStatus === 'verified');
+      assert.equal((await report())[0].origin, 'measured');
+    }
+    fixture.timings.delete('/api/BSB/JUD/1.souer.timing.json');
+    await importJude();
+    assert.equal((await report())[0].origin, 'source');
+  });
+
+  test('S21.8 timing is rejected once the chapter text differs from what was measured', async () => {
+    await importJude();
+    await apply(await measured());
+    await h.db.query(`UPDATE chapters SET content_sha256 = $1 WHERE book_id = 'JUD'`, ['e'.repeat(64)]);
+    assert.deepEqual(await souerTiming(), { status: 'rejected', reason: 'the text changed since this timing was measured' });
+    assert.equal((await report())[0].status, 'rejected');
   });
 
   test('S3.7 an unimported recording is prepared on demand, then listed', async () => {

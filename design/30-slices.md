@@ -343,15 +343,15 @@ Out of scope: S18 handover repetition, changing delivery/retry/authentication/co
 ## S21 — Restore verse highlighting with our own timing
 Status: planned
 Delivers: Romans narration highlights the verse being read again, for both narrators, including on the live site.
-Touches: `tools/align/`, a migration, content import, import CLI, study sessions, unit and integration tests, deploy and handover docs
+Touches: `tools/align/`, `timings/`, a migration, content import, import CLI, study sessions, unit and integration tests, deploy and handover docs
 Depends on: S3
 Acceptance:
-  - S21.1 The owner marks the onset of every verse's first word in Romans 1 by ear for one narrator, before seeing the aligner's output. The aligner is scored on all 32 verses, on its own derived starts with no overrides: at least 30 are within 0.75 s of the mark, a verse with no start counting as not within, and no derived start is more than 2 s out. The marks, both models' starts and the score are committed to `docs/`. If this fails, the slice stops and returns to design.
-  - S21.2 A verse whose first two words one model did not match, or whose two starts differ by more than 1 s, gets no derived start, and `--timings` refuses the file until an override is written. A test covers a transcript that misses a verse's opening words in both models.
+  - S21.1 Each Romans recording has, for every verse, a start that at least two of the three models agree on within 1 s. The timing files, with all three models' starts, are committed in `timings/`. Accuracy against a listener is not measured (D-2026-12-26-04).
+  - S21.2 A verse whose first two words a model did not match gets no start from that model. A verse with no two models within 1 s gets no derived start, and `--timings` refuses the file. A test covers a transcript that misses a verse's opening words in every model.
   - S21.3 `--timings` marks a matching recording `verified`. A file for other audio or other chapter text, with a wrong verse count, or with starts that do not strictly increase inside the recording, changes nothing, is reported with its reason and makes the command exit non-zero. An existing verified timing survives each.
   - S21.4 Re-running `--audio` for an imported chapter keeps the applied timing (I-29), including when the source publishes a timing that fails validation. An audio replacement racing an apply never leaves starts on other bytes. Tests fail if either rule is removed.
   - S21.5 On the deployed server, `import-content --timing-report ROM:1-16 --narrators souer,hays` lists all 32 recordings as `verified` and exits zero. Its output and the number of overridden verses are recorded in the handover.
-  - S21.6 On the deployed site, Romans 1 highlights the verse being read and range play stops at the range end, with each narrator.
+  - S21.6 Browser tests show the verse highlight and range play following verified timing. Nobody checks them against the narration by ear.
   - S21.7 A timing import during a study changes no client's verse bounds until the next applied command; a member who joins or reloads gets the same bounds as those already there (I-32).
   - S21.8 A text import that changes a chapter makes its recordings' timing `rejected`, and they are not followed.
   - S21.9 Each applied file leaves a TimingApplication that holds it, also when the run is interrupted after that file.

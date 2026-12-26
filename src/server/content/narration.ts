@@ -1,7 +1,7 @@
 import type { Availability, PassageRef, RecordingTiming, RecordingView, RecordingsResponse, TranslationId } from '../../shared/api.ts';
 import { bookById } from '../../shared/books.ts';
 import type { Clock } from '../platform/clock.ts';
-import type { Db, Queryable } from '../platform/db.ts';
+import { withTransaction, type Db, type Queryable } from '../platform/db.ts';
 import { AppError } from '../platform/errors.ts';
 import { uuidv7 } from '../platform/ids.ts';
 import { log } from '../platform/log.ts';
@@ -110,7 +110,7 @@ export async function narratorsFor(db: Queryable, translationId: 'BSB', requeste
 }
 
 // Fetches, verifies and stores one chapter's recording by one narrator. Throws SourceError on a source failure.
-async function importOne(deps: NarrationDeps, raw: AoChapter, verseCount: number, bookId: string, chapter: number, narratorId: string): Promise<AudioItem> {
+async function importOne(deps: NarrationDeps, raw: AoChapter, bookId: string, chapter: number, narratorId: string): Promise<AudioItem> {
   const link = raw.thisChapterAudioLinks?.[narratorId];
   if (!link) throw new SourceError(`the source has no ${narratorId} recording of ${bookId} ${chapter}`, 404);
   const audio = await deps.source.audio(link);
@@ -124,38 +124,69 @@ async function importOne(deps: NarrationDeps, raw: AoChapter, verseCount: number
       if (!(error instanceof SourceError && error.status === 404)) throw error;
     }
   }
-  const timing = validateTiming(starts, verseCount, durationSeconds);
   const stored = await storeMedia(deps.mediaDir, audio.bytes, audio.mimeType);
-  const reason = timing.status === 'verified' ? null : timing.reason;
 
-  const result = await deps.db.query<{ inserted: boolean }>(
-    `INSERT INTO recordings (id, translation_id, book_id, chapter, narrator_id, media_sha256, bytes, duration_seconds, mime_type, source_url, imported_at, timing, timing_status, timing_reason)
-     VALUES ($1, 'BSB', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-     ON CONFLICT (translation_id, book_id, chapter, narrator_id) DO UPDATE
-       SET media_sha256 = excluded.media_sha256, bytes = excluded.bytes, duration_seconds = excluded.duration_seconds, mime_type = excluded.mime_type,
-           source_url = excluded.source_url, imported_at = excluded.imported_at, timing = excluded.timing,
-           timing_status = excluded.timing_status, timing_reason = excluded.timing_reason
-     WHERE (recordings.media_sha256, recordings.timing, recordings.timing_status, recordings.timing_reason)
-       IS DISTINCT FROM (excluded.media_sha256, excluded.timing, excluded.timing_status, excluded.timing_reason)
-     RETURNING (xmax = 0) AS inserted`,
-    [
-      uuidv7(deps.clock.now().getTime()),
-      bookId,
-      chapter,
-      narratorId,
-      stored.sha256,
-      stored.bytes,
-      durationSeconds,
-      audio.mimeType,
-      link,
-      deps.clock.now(),
-      timing.starts ? JSON.stringify(timing.starts) : null,
-      timing.status,
-      reason,
-    ],
-  );
-  const status = result.rows.length === 0 ? 'unchanged' : result.rows[0].inserted ? 'inserted' : 'updated';
-  return { bookId, chapter, narratorId, status, mediaSha256: stored.sha256, bytes: stored.bytes, durationSeconds, timingStatus: timing.status, timingReason: reason };
+  // The chapter is locked while its hash is written beside the starts, so a text import cannot slip between (I-29).
+  const { inserted, changed, timingStatus, timingReason } = await withTransaction(deps.db, async (tx) => {
+    const text = (
+      await tx.query<{ verse_count: number; content_sha256: string }>(
+        `SELECT verse_count, content_sha256 FROM chapters WHERE translation_id = 'BSB' AND book_id = $1 AND chapter = $2 FOR SHARE`,
+        [bookId, chapter],
+      )
+    ).rows[0];
+    const timing = validateTiming(starts, text.verse_count, durationSeconds);
+    // A stored timing for the same bytes gives way only to source timing that is verified (I-29).
+    const keep = `(recordings.media_sha256 = excluded.media_sha256 AND recordings.timing IS NOT NULL AND excluded.timing_status <> 'verified')`;
+    const kept = ['timing', 'timing_status', 'timing_reason', 'timing_content_sha256', 'timing_origin', 'timing_application_id']
+      .map((column) => `${column} = CASE WHEN ${keep} THEN recordings.${column} ELSE excluded.${column} END`)
+      .join(', ');
+    const result = await tx.query<{ inserted: boolean }>(
+      `INSERT INTO recordings (id, translation_id, book_id, chapter, narrator_id, media_sha256, bytes, duration_seconds, mime_type, source_url, imported_at,
+         timing, timing_status, timing_reason, timing_content_sha256, timing_origin)
+       VALUES ($1, 'BSB', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+       ON CONFLICT (translation_id, book_id, chapter, narrator_id) DO UPDATE
+         SET media_sha256 = excluded.media_sha256, bytes = excluded.bytes, duration_seconds = excluded.duration_seconds, mime_type = excluded.mime_type,
+             source_url = excluded.source_url, imported_at = excluded.imported_at, ${kept}
+       WHERE recordings.media_sha256 <> excluded.media_sha256 OR (NOT ${keep} AND
+         (recordings.timing, recordings.timing_status, recordings.timing_reason, recordings.timing_content_sha256)
+         IS DISTINCT FROM (excluded.timing, excluded.timing_status, excluded.timing_reason, excluded.timing_content_sha256))
+       RETURNING (xmax = 0) AS inserted`,
+      [
+        uuidv7(deps.clock.now().getTime()),
+        bookId,
+        chapter,
+        narratorId,
+        stored.sha256,
+        stored.bytes,
+        durationSeconds,
+        audio.mimeType,
+        link,
+        deps.clock.now(),
+        timing.starts ? JSON.stringify(timing.starts) : null,
+        timing.status,
+        timing.status === 'verified' ? null : timing.reason,
+        timing.starts ? text.content_sha256 : null,
+        timing.starts ? 'source' : null,
+      ],
+    );
+    // What is stored now, which may be a timing kept from before.
+    const now = (
+      await tx.query<StoredTiming>(
+        `SELECT timing, timing_status, timing_reason, timing_content_sha256, $5::text AS chapter_sha256 FROM recordings
+         WHERE translation_id = $1 AND book_id = $2 AND chapter = $3 AND narrator_id = $4`,
+        ['BSB', bookId, chapter, narratorId, text.content_sha256],
+      )
+    ).rows[0];
+    const served = servedTiming(now);
+    return {
+      changed: result.rows.length > 0,
+      inserted: result.rows[0]?.inserted ?? false,
+      timingStatus: served.status,
+      timingReason: served.status === 'verified' ? null : served.reason,
+    };
+  });
+  const status = !changed ? 'unchanged' : inserted ? 'inserted' : 'updated';
+  return { bookId, chapter, narratorId, status, mediaSha256: stored.sha256, bytes: stored.bytes, durationSeconds, timingStatus, timingReason };
 }
 
 async function eachLimited<T>(items: T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
@@ -204,7 +235,7 @@ export async function importAudio(deps: NarrationDeps & { concurrency?: number }
       }
       for (const narratorId of narrators) {
         try {
-          items.push(await importOne(deps, raw, text.rows[0].verse_count, scope.bookId, chapter, narratorId));
+          items.push(await importOne(deps, raw, scope.bookId, chapter, narratorId));
         } catch (error) {
           fail(narratorId, error);
         }
@@ -243,15 +274,25 @@ interface RecordingRow {
   timing: number[] | null;
   timing_status: 'verified' | 'absent' | 'rejected';
   timing_reason: string | null;
+  timing_content_sha256: string | null;
+  chapter_sha256: string;
 }
 
-const recordingColumns = `r.id, r.narrator_id, n.display_name, n.license, r.media_sha256, r.bytes, r.duration_seconds, r.mime_type, r.timing, r.timing_status, r.timing_reason`;
+type StoredTiming = Pick<RecordingRow, 'timing' | 'timing_status' | 'timing_reason' | 'timing_content_sha256' | 'chapter_sha256'>;
+
+// The timing as served: verified only while the chapter still has the text it was measured against (I-13).
+export function servedTiming(row: StoredTiming): RecordingTiming {
+  if (row.timing_status !== 'verified') return { status: row.timing_status, reason: row.timing_reason ?? 'timing missing' };
+  if (!row.timing) return { status: 'rejected', reason: 'timing missing' };
+  if (row.timing_content_sha256 !== row.chapter_sha256) return { status: 'rejected', reason: 'the text changed since this timing was measured' };
+  return { status: 'verified', verseStarts: row.timing };
+}
+
+const recordingColumns = `r.id, r.narrator_id, n.display_name, n.license, r.media_sha256, r.bytes, r.duration_seconds, r.mime_type, r.timing, r.timing_status, r.timing_reason, r.timing_content_sha256, c.content_sha256 AS chapter_sha256`;
+const recordingTables = `recordings r JOIN narrators n ON n.id = r.narrator_id
+  JOIN chapters c ON c.translation_id = r.translation_id AND c.book_id = r.book_id AND c.chapter = r.chapter`;
 
 function toView(row: RecordingRow): RecordingView {
-  const timing: RecordingTiming =
-    row.timing_status === 'verified' && row.timing
-      ? { status: 'verified', verseStarts: row.timing }
-      : { status: row.timing_status === 'verified' ? 'rejected' : row.timing_status, reason: row.timing_reason ?? 'timing missing' };
   return {
     id: row.id,
     narratorId: row.narrator_id,
@@ -261,7 +302,7 @@ function toView(row: RecordingRow): RecordingView {
     mediaSha256: row.media_sha256,
     bytes: Number(row.bytes),
     durationSeconds: row.duration_seconds,
-    timing,
+    timing: servedTiming(row),
   };
 }
 
@@ -295,7 +336,7 @@ export async function listRecordings(
 
   const narrators = await enabledNarrators(db, translationId);
   const rows = await db.query<RecordingRow>(
-    `SELECT ${recordingColumns} FROM recordings r JOIN narrators n ON n.id = r.narrator_id
+    `SELECT ${recordingColumns} FROM ${recordingTables}
      WHERE r.translation_id = $1 AND r.book_id = $2 AND r.chapter = $3 AND n.enabled AND n.translation_id = r.translation_id
      ORDER BY n.id`,
     [translationId, book.id, chapter],
@@ -349,7 +390,7 @@ export async function resolveRecording(
 ): Promise<RecordingView | null> {
   if (translationId !== 'BSB') return null;
   const rows = await deps.db.query<RecordingRow>(
-    `SELECT ${recordingColumns} FROM recordings r JOIN narrators n ON n.id = r.narrator_id
+    `SELECT ${recordingColumns} FROM ${recordingTables}
      WHERE r.translation_id = $1 AND r.book_id = $2 AND r.chapter = $3 AND r.narrator_id = $4 AND n.enabled AND n.translation_id = r.translation_id`,
     [translationId, ref.bookId, ref.chapter, narratorId],
   );

@@ -830,3 +830,28 @@ describe('S9 wrap-up and the stopping point', () => {
     await closeClient(client);
   });
 });
+
+test('S21.7 a timing import changes no study until a command takes it', async () => {
+  const { owner, member, groupId } = await ownerAndMember();
+  const { sessionId, state } = await start(owner.cookie, groupId);
+  assert.ok(state.recording?.timing.status === 'verified');
+  const pinnedStarts = state.recording.timing.verseStarts;
+  const shifted = pinnedStarts.map((v) => v + 0.5);
+  // What a timing import writes to the recording; the session is not touched.
+  await h.db.query('UPDATE recordings SET timing = $1', [JSON.stringify(shifted)]);
+
+  const seen = async (cookie: string) => {
+    const current = (await inject('GET', cookie, `/api/groups/${groupId}/session`)).json().state as PlaybackState;
+    assert.ok(current.recording?.timing.status === 'verified');
+    return current.recording.timing.verseStarts;
+  };
+  assert.deepEqual(await seen(owner.cookie), pinnedStarts);
+  assert.deepEqual(await seen(member.cookie), pinnedStarts);
+
+  const client = await connect(owner.cookie);
+  await client.join(sessionId);
+  const result = await client.command(sessionId, state.revision, { kind: 'play' });
+  assert.equal(result.outcome, 'applied');
+  assert.deepEqual(await seen(member.cookie), shifted);
+  client.socket.close();
+});

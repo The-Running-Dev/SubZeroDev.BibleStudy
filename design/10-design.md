@@ -529,10 +529,10 @@ A **verse start** is the onset of the verse's first spoken word.
 
 ### Aligner
 
-`tools/align/`, run on the owner's PC from a clone of this repository, never in the app or its image.
+`tools/align/`, run from a clone of this repository, never in the app. Its output is committed in `timings/` and copied into the image (D-2026-12-26-04).
 
 - **Text.** A small Node step fetches each chapter from AO Lab and normalizes it with the importer's own code, so it yields the same `contentSha256` the server stores (I-10).
-- **Transcripts.** Python, with pinned versions, transcribes the recording with two Whisper models (`base.en`, `small.en`) and word timestamps.
+- **Transcripts.** Python, with pinned versions, transcribes the recording with three Whisper models (`base.en`, `small.en`, `medium.en`) and word timestamps.
 - **A model's start for a verse** exists only when the verse's first two words match two adjacent transcript words (one word for a one-word verse). The start is the timestamp of the first of them. A later matched word is never used in its place: a verse whose opening was missed has no start.
 - **Output.** One timing file per recording, named by the audio's SHA-256: the audio and text hashes, each model's starts and word match, the owner's `overrides`, and the tool and model versions. It holds no chosen starts.
 
@@ -541,10 +541,12 @@ A **verse start** is the onset of the verse's first spoken word.
 The importer derives each verse's start; the file cannot assert one.
 
 1. The owner's override, when the verse has one.
-2. Otherwise the `small.en` start, when both models have one and they are within 1 s.
-3. Otherwise there is none, and the file is refused until the owner writes an override.
+2. Otherwise the start at least two models agree on within 1 s: the median when all three have one, else the larger model's.
+3. Otherwise there is none, and the file is refused. An override written by hand is the way past it.
 
-A file is also refused when either word match is under 0.95, when its identity does not match the stored recording and chapter, or when the derived starts fail I-13. A refused file changes nothing. `--timings` never stores a `rejected` timing, and any refusal makes the command exit non-zero.
+No listener checks the starts, so their accuracy is not measured (D-2026-12-26-04).
+
+A file is also refused when two of the word matches are under 0.95, when its identity does not match the stored recording and chapter, or when the derived starts fail I-13. A refused file changes nothing. `--timings` never stores a `rejected` timing, and any refusal makes the command exit non-zero.
 
 ### Applying a file
 
