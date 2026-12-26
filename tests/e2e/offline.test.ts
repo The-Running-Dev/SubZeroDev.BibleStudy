@@ -158,7 +158,8 @@ describe('installing and reading offline (S14)', () => {
   });
 
   test('S14.2 a download whose connection drops halfway ends failed, never ready, and keeps nothing', async () => {
-    const context = await browser.newContext(mobile);
+    // With the service worker installed, the page's requests can bypass the route below and the download succeeds.
+    const context = await browser.newContext({ ...mobile, serviceWorkers: 'block' });
     try {
       const page = await open(context);
       await context.route('**/media/**', async (route) => {

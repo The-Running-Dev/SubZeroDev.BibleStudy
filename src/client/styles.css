@@ -259,6 +259,38 @@ button:disabled {
   border-radius: 0.25rem;
 }
 
+/* S22: two translations. The second sits under each verse, and beside it from 700 px wide. */
+.compare-text {
+  display: block;
+  min-width: 0;
+}
+
+.compare-second {
+  padding-left: 1rem;
+}
+
+.compare-label,
+.compare-gap {
+  font-size: 0.75em;
+  color: #6b7280;
+}
+
+.compare-label {
+  font-weight: 600;
+}
+
+@media (min-width: 700px) {
+  .verse.compared {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+
+  .compare-second {
+    padding-left: 0;
+  }
+}
+
 .player {
   display: flex;
   flex-direction: column;
