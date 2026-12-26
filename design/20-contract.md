@@ -397,10 +397,10 @@ function requestUpdate(): Promise<{ applied: true } | { applied: false; reason: 
 interface TimingFile {
   version: 1; mediaSha256: string; contentSha256: string;   // the audio and the chapter text that were measured
   bookId: BookId; chapter: number; narratorId: string; verseCount: number;
-  tool: { name: 'faster-whisper'; version: string; models: [string, string] };
-  wordMatch: [number, number];                    // share of the chapter's words each model matched, 0..1
-  modelStarts: [(number | null)[], (number | null)[]];   // null unless the verse's first two words matched
-  overrides: Record<string, number>;              // verse number to seconds, written by the owner
+  tool: { name: 'faster-whisper'; version: string; models: [string, string, string] };
+  wordMatch: [number, number, number];            // share of the chapter's words each model matched, 0..1
+  modelStarts: [(number | null)[], (number | null)[], (number | null)[]];   // null unless the verse's first two words matched
+  overrides: Record<string, number>;              // verse number to seconds, written by hand
 }
 
 // pure. The only way a file becomes verse starts (I-30); `missing` lists the verses that need an override.

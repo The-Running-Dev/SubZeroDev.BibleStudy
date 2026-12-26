@@ -27,6 +27,8 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY migrations ./migrations
+# Verse timing files (tools/align), applied with: import-content --timings /app/timings
+COPY timings ./timings
 COPY src/server ./src/server
 COPY src/shared ./src/shared
 COPY --from=build /app/dist/client ./dist/client

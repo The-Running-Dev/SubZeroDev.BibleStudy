@@ -7,6 +7,15 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 ---
 
+### 2026-12-26 — D-2026-12-26-04 Verse timing is cross-checked by machine, not by ear (proposed)
+- **Context:** the owner will not do any listening, and asked for everything possible to be automatic. S21.1 required them to mark Romans 1 by ear.
+- **Chosen (proposed, accepted by merging):**
+  - Three Whisper models (`base.en`, `small.en`, `medium.en`). A verse has a start when at least two agree within 1 s: the median of three, or the larger model's of two.
+  - The by-ear calibration and the listening check on the deployed site are dropped.
+  - The timing files are committed in `timings/` and copied into the image. The aligner may run on any machine.
+- **Accepted risk:** accuracy is not measured. The models come from one family and can be wrong in the same way, so a wrong highlight can ship unnoticed. This replaces the calibration ruling of D-2026-12-26-03 (F9).
+- **Rejected:** marking ten sample verses, or confirming the aligner's starts by ear. Both still need the owner to listen.
+
 ### 2026-12-26 — D-2026-12-26-03 Verse timing after the S21 red team (proposed)
 - **Context:** the owner ruled all ten findings in [the S21 red team](redteam/2026-12-26-10-design.md) defects.
 - **Chosen (proposed, accepted by merging):**

@@ -21,7 +21,7 @@ test('tokens ignore case, punctuation and apostrophes, and split hyphens', () =>
   assert.deepEqual(tokens('God’s “non-Greeks,” God—'), ['gods', 'non', 'greeks', 'god']);
 });
 
-function file(a: (number | null)[], b: (number | null)[], overrides: Record<string, number> = {}): TimingFile {
+function file(a: (number | null)[], b: (number | null)[], c: (number | null)[], overrides: Record<string, number> = {}): TimingFile {
   return {
     version: 1,
     mediaSha256: 'a',
@@ -30,17 +30,18 @@ function file(a: (number | null)[], b: (number | null)[], overrides: Record<stri
     chapter: 1,
     narratorId: 'souer',
     verseCount: a.length,
-    tool: { name: 'faster-whisper', version: '1.2.1', models: ['base.en', 'small.en'] },
-    wordMatch: [1, 1],
-    modelStarts: [a, b],
+    tool: { name: 'faster-whisper', version: '1.2.1', models: ['base.en', 'small.en', 'medium.en'] },
+    wordMatch: [1, 1, 1],
+    modelStarts: [a, b, c],
     overrides,
   };
 }
 
-test('a start is the override, else the second model when the two agree within 1 s', () => {
-  assert.deepEqual(deriveStarts(file([1, 5, null], [1.5, 6, null], { 3: 9 })), { starts: [1.5, 6, 9] });
-  assert.deepEqual(deriveStarts(file([1, 5, null], [1, 6.01, 9])), { missing: [2, 3] });
-  // Missed by both models: refused until the owner writes an override (S21.2).
+test('a start is the one at least two models agree on within 1 s', () => {
+  // Three found: the median. Two found: the larger model's. An override wins.
+  assert.deepEqual(deriveStarts(file([1, 5, null, null], [1.4, 6, 9, null], [3, 9, 9.5, null], { 2: 5.5, 4: 12 })), { starts: [1.4, 5.5, 9.5, 12] });
+  assert.deepEqual(deriveStarts(file([1, 5, null], [3, 6.01, null], [5, null, 9])), { missing: [1, 2, 3] });
+  // Missed by every model: no start (S21.2).
   const missed = matchVerses(verses, heard('Paul a servant of Christ Jesus regarding his son non Greeks')).starts;
-  assert.deepEqual(deriveStarts(file(missed, missed)), { missing: [2] });
+  assert.deepEqual(deriveStarts(file(missed, missed, missed)), { missing: [2] });
 });

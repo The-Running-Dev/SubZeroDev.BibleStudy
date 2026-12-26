@@ -36,6 +36,25 @@ export interface StudyDeps {
 
 const noActiveSession = () => new AppError('no_active_session', 404, 'This group has no active study session.');
 
+// The verse timing a session plays by: taken from the recording by a command, never by an import (I-32).
+interface TimingPin {
+  mediaSha256: string;
+  verseStarts: number[];
+}
+
+function pinOf(recording: RecordingView | null): string | null {
+  return recording?.timing.status === 'verified' ? JSON.stringify({ mediaSha256: recording.mediaSha256, verseStarts: recording.timing.verseStarts }) : null;
+}
+
+function pinned(recording: RecordingView | null, pin: TimingPin | null): RecordingView | null {
+  if (!recording) return null;
+  const timing: RecordingView['timing'] =
+    pin?.mediaSha256 === recording.mediaSha256
+      ? { status: 'verified', verseStarts: pin.verseStarts }
+      : { status: 'absent', reason: 'this study has no verse timing for the recording yet' };
+  return { ...recording, timing };
+}
+
 interface SessionRow {
   id: string;
   group_id: string;
@@ -58,12 +77,13 @@ interface SessionRow {
   changed_by_name: string | null;
   paused_reason: PausedReason | null;
   reached_verse: number | null;
+  timing_pin: TimingPin | null;
   started_at: Date;
 }
 
 const sessionColumns = `s.id, s.group_id, s.status, s.revision, s.book_id, s.chapter, s.start_verse, s.end_verse, s.translation_id,
   s.narrator_id, s.recording_id, s.mode, s.play_status, s.position_seconds, s.anchor_server_time_ms, s.rate, s.manual_verse,
-  s.changed_by, u.display_name AS changed_by_name, s.paused_reason, s.reached_verse, s.started_at`;
+  s.changed_by, u.display_name AS changed_by_name, s.paused_reason, s.reached_verse, s.started_at, s.timing_pin`;
 
 async function loadSession(q: Queryable, sessionId: string, lock: boolean): Promise<SessionRow | null> {
   const result = await q.query<SessionRow>(
@@ -116,7 +136,7 @@ async function effectiveDraft(q: Queryable, mediaDir: string, row: SessionRow, n
     passage,
     translationId: row.translation_id,
     narratorId: row.narrator_id,
-    recording: recording && (row.recording_id === null || recording.id === row.recording_id) ? recording : null,
+    recording: pinned(recording && (row.recording_id === null || recording.id === row.recording_id) ? recording : null, row.timing_pin),
     mode: row.mode,
     status: row.play_status,
     positionSeconds: row.position_seconds,
@@ -173,7 +193,7 @@ async function writeDraft(q: Queryable, sessionId: string, draft: Draft, changed
        manual_verse = $14, paused_reason = $15, changed_by = $16, changed_at = $17, reached_verse = $18,
        status = CASE WHEN $10 = 'ended' THEN 'ended' ELSE status END,
        ended_by = CASE WHEN $10 = 'ended' THEN $16 ELSE ended_by END,
-       ended_at = CASE WHEN $10 = 'ended' THEN $17 ELSE ended_at END
+       ended_at = CASE WHEN $10 = 'ended' THEN $17 ELSE ended_at END, timing_pin = $19
      WHERE id = $1`,
     [
       sessionId,
@@ -194,6 +214,7 @@ async function writeDraft(q: Queryable, sessionId: string, draft: Draft, changed
       changedBy,
       now,
       draft.reachedVerse,
+      pinOf(draft.recording),
     ],
   );
 }
@@ -245,8 +266,8 @@ export async function startOrJoinSession(deps: StudyDeps, userId: string, groupI
     const now = clock.now();
     const inserted = await tx.query<{ id: string }>(
       `INSERT INTO study_sessions (id, group_id, status, started_by, started_at, revision, book_id, chapter, translation_id, narrator_id,
-         recording_id, mode, play_status, position_seconds, anchor_server_time_ms, rate, manual_verse, changed_at, reached_verse)
-       VALUES ($1, $2, 'active', $3, $4, 0, $5, $6, $7, $8, $9, $10, 'paused', $14, $11, $12, $13, $4, $15)
+         recording_id, mode, play_status, position_seconds, anchor_server_time_ms, rate, manual_verse, changed_at, reached_verse, timing_pin)
+       VALUES ($1, $2, 'active', $3, $4, 0, $5, $6, $7, $8, $9, $10, 'paused', $14, $11, $12, $13, $4, $15, $16)
        ON CONFLICT (group_id) WHERE status = 'active' DO NOTHING
        RETURNING id`,
       [
@@ -265,6 +286,7 @@ export async function startOrJoinSession(deps: StudyDeps, userId: string, groupI
         manual ? verse : null,
         position,
         progress ? verse : null,
+        pinOf(recording),
       ],
     );
     if (inserted.rowCount) return inserted.rows[0].id;
@@ -376,6 +398,12 @@ async function applyTo(q: Queryable, mediaDir: string, draft: Draft, command: Co
   const position = derivePosition(draft, nowMs, bounds(draft).end);
   const resolve = (d: Draft) => (d.narratorId ? resolveRecording({ db: q, mediaDir }, d.translationId, d.passage, d.narratorId) : Promise.resolve(null));
   const pauseAt = (seconds: number) => Object.assign(draft, { status: 'paused', positionSeconds: seconds, anchorServerTimeMs: nowMs, pausedReason: 'member' });
+  // `position` and `heard` are by the timing pinned so far; from here the command takes the recording's current timing.
+  const heard = draft.recording?.timing;
+  if (draft.recording) {
+    const current = await resolve(draft);
+    if (current?.id === draft.recording.id) draft.recording = current;
+  }
 
   switch (command.kind) {
     case 'pause':
@@ -415,7 +443,7 @@ async function applyTo(q: Queryable, mediaDir: string, draft: Draft, command: Co
 
     case 'set_translation': {
       if (command.translationId === 'CSB') {
-        const verse = draft.mode === 'manual' ? draft.manualVerse : draft.recording ? verseAtSeconds(draft.recording.timing, position) : null;
+        const verse = draft.mode === 'manual' ? draft.manualVerse : heard ? verseAtSeconds(heard, position) : null;
         Object.assign(draft, { translationId: 'CSB', mode: 'manual', recording: null, manualVerse: verse ?? draft.passage.startVerse ?? 1 });
         pauseAt(0);
         return false;
@@ -438,7 +466,6 @@ async function applyTo(q: Queryable, mediaDir: string, draft: Draft, command: Co
       if (draft.translationId !== 'BSB') reject(`${draft.translationId} has no narration.`);
       const narrator = await q.query('SELECT 1 FROM narrators WHERE id = $1 AND translation_id = $2 AND enabled', [command.narratorId, draft.translationId]);
       if (!narrator.rowCount) reject('That narrator is not available.');
-      const was = draft.recording;
       draft.narratorId = command.narratorId;
       if (draft.mode === 'manual') return false;
       draft.recording = await resolve(draft);
@@ -448,7 +475,7 @@ async function applyTo(q: Queryable, mediaDir: string, draft: Draft, command: Co
       }
       // The same verse in the new narrator's reading when both timings are known; otherwise the same second.
       const range = bounds(draft);
-      const verse = was ? verseAtSeconds(was.timing, position) : null;
+      const verse = heard ? verseAtSeconds(heard, position) : null;
       const timing = draft.recording.timing;
       const mapped = verse && timing.status === 'verified' ? timing.verseStarts[verse - 1] : position;
       Object.assign(draft, { positionSeconds: Math.min(Math.max(mapped, range.start), range.end), anchorServerTimeMs: nowMs });

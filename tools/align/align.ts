@@ -14,11 +14,12 @@ import { deriveStarts, type TimingFile } from '../../src/server/content/timing.t
 import { sha256Hex } from '../../src/server/platform/secrets.ts';
 import { matchVerses, type TranscriptWord } from './match.ts';
 
-const models: [string, string] = ['base.en', 'small.en'];
+// Smallest first: of two starts that agree, the larger model's is used.
+const models: [string, string, string] = ['base.en', 'small.en', 'medium.en'];
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { narrators: { type: 'string', default: 'souer,hays' }, out: { type: 'string', default: 'data/timings' }, python: { type: 'string', default: 'python' } },
+  options: { narrators: { type: 'string', default: 'souer,hays' }, out: { type: 'string', default: 'timings' }, python: { type: 'string', default: 'python' } },
 });
 if (positionals.length !== 1) throw new Error('usage: node tools/align/align.ts BOOK[:N[-M]] [--narrators a,b] [--out folder] [--python path]');
 
@@ -26,13 +27,11 @@ const { bookId, chapters } = parseAudioScope(positionals[0]);
 const source = createAoLabSource({ baseUrl: process.env.AOLAB_BASE_URL ?? 'https://bible.helloao.org' });
 await mkdir(values.out, { recursive: true });
 
-// Overrides are the owner's work: a re-run keeps those for the same audio and text.
-async function overridesIn(path: string, contentSha256: string): Promise<Record<string, number>> {
+async function previous(path: string): Promise<TimingFile | null> {
   try {
-    const old = JSON.parse(await readFile(path, 'utf8')) as TimingFile;
-    return old.contentSha256 === contentSha256 ? old.overrides : {};
+    return JSON.parse(await readFile(path, 'utf8')) as TimingFile;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
 }
@@ -47,6 +46,10 @@ for (const chapter of chapters) {
     if (!link) throw new Error(`the source has no ${narratorId} recording of ${bookId} ${chapter}`);
     const { bytes } = await source.audio(link);
     const mediaSha256 = sha256Hex(bytes);
+    const out = join(values.out, `${mediaSha256}.json`);
+    const old = await previous(out);
+    // A long run that was interrupted carries on where it stopped.
+    if (old?.contentSha256 === contentSha256 && old.tool.models.join() === models.join()) continue;
     const audioPath = join(tmpdir(), `${mediaSha256}.mp3`);
     await writeFile(audioPath, bytes);
     let heard: { version: string; transcripts: TranscriptWord[][] };
@@ -57,8 +60,7 @@ for (const chapter of chapters) {
     } finally {
       await rm(audioPath, { force: true });
     }
-    const [base, small] = heard.transcripts.map((t) => matchVerses(content.verses.map((v) => v.text), t));
-    const out = join(values.out, `${mediaSha256}.json`);
+    const [base, small, medium] = heard.transcripts.map((t) => matchVerses(content.verses.map((v) => v.text), t));
     const file: TimingFile = {
       version: 1,
       mediaSha256,
@@ -68,13 +70,13 @@ for (const chapter of chapters) {
       narratorId,
       verseCount: content.verses.length,
       tool: { name: 'faster-whisper', version: heard.version, models },
-      wordMatch: [base.wordMatch, small.wordMatch],
-      modelStarts: [base.starts, small.starts],
-      overrides: await overridesIn(out, contentSha256),
+      wordMatch: [base.wordMatch, small.wordMatch, medium.wordMatch],
+      modelStarts: [base.starts, small.starts, medium.starts],
+      overrides: old?.contentSha256 === contentSha256 ? old.overrides : {},
     };
     await writeFile(out, `${JSON.stringify(file, null, 1)}\n`);
     const derived = deriveStarts(file);
-    const needs = 'missing' in derived ? `needs an override for verse ${derived.missing.join(', ')}` : 'every verse has a start';
+    const needs = 'missing' in derived ? `no agreed start for verse ${derived.missing.join(', ')}` : 'every verse has a start';
     console.log(`${bookId} ${chapter} ${narratorId}: word match ${file.wordMatch.map((m) => m.toFixed(3)).join(' / ')}, ${needs} -> ${out}`);
   }
 }
