@@ -30,11 +30,13 @@ Each invariant names the module that maintains it.
 - **I-10** A Chapter's `contentSha256` is the SHA-256 of its stored `content`, and the API serves that content unchanged.
 - **I-11** Imported text (BSB, CSB, ESV) is persistent and shared identically with every signed-in reader. A chapter's `verses`, `headings` and `notes` rows always derive from its current `content`: an import writes all of them in one transaction. Catalogs, chapter bodies/validators and manifests do not depend on `OWNER_EMAIL` or group membership. Offline copies use normal per-account storage without imported-only scope checks. Existing assistant-use permissions remain separate. See ADR-0004 and ADR-0008.
 - **I-12** A Recording is only served for the translation in its `translationId`. The media bytes served hash to `mediaSha256`.
-- **I-13** Recording `timing` is used for verse following only when `timingStatus = 'verified'`.
+- **I-13** Recording `timing` is used for verse following only when `timingStatus = 'verified'` and the chapter's `contentSha256` is the one the timing belongs to.
   - `verified` means exactly `verseCount` strictly increasing values, all `< durationSeconds`.
 - **I-14** A Narrator with `enabled = false` (no recorded license) is never offered or imported.
 
-- **I-19** Timing applied from a file belongs to the recording whose `mediaSha256` the file names. An audio import that finds no source timing never replaces a stored timing for the same `mediaSha256`.
+- **I-29** Timing applied from a file is written only to the recording and chapter whose `mediaSha256` and `contentSha256` the file names, checked under row locks in the transaction that writes it. An audio import replaces a stored timing for the same `mediaSha256` only with source timing that is `verified`.
+- **I-30** A verse start taken from a timing file is derived by the importer from the models' starts and the owner's override. A file is applied whole or not at all.
+- **I-31** Each recording change made from a timing file commits with a TimingApplication holding that file.
 
 ### study
 - **I-15** At most one StudySession per group has `status = 'active'`.
@@ -44,6 +46,7 @@ Each invariant names the module that maintains it.
   - A `commandId` is applied at most once, and its stored outcome is returned for every retry.
 - **I-17** After process start, no StudySession is `playing` until a member issues `play`.
 - **I-18** Clients never queue group commands while disconnected, so a command is never replayed after reconnect.
+- **I-32** A session's verse timing comes only from its pin, which changes only with `revision`.
 
 ### progress
 - **I-19** GroupProgress changes only through `confirmStoppingPoint`, called by a member with the id of the latest row they saw. Playback, browsing, solo activity and questions never write it.
@@ -392,16 +395,36 @@ function requestUpdate(): Promise<{ applied: true } | { applied: false; reason: 
 ```ts
 // Written by tools/align, read by import-content --timings. One per recording, named <mediaSha256>.json.
 interface TimingFile {
-  version: 1; mediaSha256: string; bookId: BookId; chapter: number; narratorId: string; verseCount: number;
+  version: 1; mediaSha256: string; contentSha256: string;   // the audio and the chapter text that were measured
+  bookId: BookId; chapter: number; narratorId: string; verseCount: number;
   tool: { name: 'faster-whisper'; version: string; models: [string, string] };
   wordMatch: [number, number];                    // share of the chapter's words each model matched, 0..1
-  modelStarts: [(number | null)[], (number | null)[]];
-  starts: (number | null)[];                      // null where the models disagree or one found nothing
+  modelStarts: [(number | null)[], (number | null)[]];   // null unless the verse's first two words matched
   overrides: Record<string, number>;              // verse number to seconds, written by the owner
 }
+
+// pure. The only way a file becomes verse starts (I-30); `missing` lists the verses that need an override.
+function deriveStarts(file: TimingFile): { starts: number[] } | { missing: number[] };
+
+type TimingFileResult =
+  | { file: string; fileSha256: string; status: 'applied' | 'unchanged'; recordingId: Uuid; overridden: number[] }
+  | { file: string; fileSha256: string; status: 'refused'; reason: string };
 ```
 
-`import-content --timings <folder>` runs alone: no `--books` or `--audio`. It writes one ImportManifest and exits non-zero when any file is refused. A refused file changes nothing and is named with its reason: unknown `mediaSha256`, a different book, chapter, narrator or verse count, a verse with neither a start nor an override, or a `wordMatch` under 0.95.
+`import-content --timings <folder>` runs alone: no `--books` or `--audio`. It writes one ImportManifest holding a `TimingFileResult` per file and exits non-zero when any file is refused. A refused file changes nothing. A file is refused for:
+
+- an unreadable or malformed file: wrong `version`, an array that is not `verseCount` long, a value that is not a finite number, or an override key that is not a verse number;
+- an unknown `mediaSha256`, or a different book, chapter, narrator or verse count;
+- a `contentSha256` that is not the stored chapter's;
+- a verse `deriveStarts` reports as missing;
+- a `wordMatch` under 0.95;
+- derived starts that fail I-13.
+
+`unchanged` means the recording already has these starts from a file with the same SHA-256.
+
+`import-content --timing-report ROM:1-16 [--narrators souer,hays]` also runs alone and writes nothing. It prints, for each chapter and narrator, the timing status as served, its origin, the TimingApplication's `fileSha256` and its overridden verses, and exits non-zero unless every one is `verified`.
+
+`PlaybackState.recording.timing` is the session's pinned timing, or `absent` when there is no usable pin (I-32). No HTTP or WebSocket shape changes.
 
 ### comparing translations (S22)
 
@@ -431,9 +454,10 @@ PostgreSQL 17. Migrations are forward-only, numbered SQL files applied in a tran
 | `translations` | `id` | seeded |
 | `chapters` | `(translation_id, book_id, chapter)` | `content_sha256` not null |
 | `narrators` | `id` | fk `translation_id` |
-| `recordings` | `id` | unique `(translation_id, book_id, chapter, narrator_id)`; `timing_status in ('verified','absent','rejected')` |
+| `recordings` | `id` | unique `(translation_id, book_id, chapter, narrator_id)`; `timing_status in ('verified','absent','rejected')`; `timing_content_sha256` set whenever `timing` is; `timing_origin in ('source','measured')`; `timing_application_id` fk, set when `measured` |
+| `timing_applications` | `id` | append-only; fk `manifest_id`, `recording_id`; index `recording_id` |
 | `import_manifests` | `id` | append-only |
-| `study_sessions` | `id` | partial unique `(group_id) where status = 'active'` |
+| `study_sessions` | `id` | partial unique `(group_id) where status = 'active'`; `timing_pin` jsonb `{mediaSha256, verseStarts}`, nullable |
 | `session_commands` | `command_id` | index `session_id` |
 | `group_progress` | `id` | index `(group_id, confirmed_at desc)` |
 | `questions` | `id` | unique `(author_id, client_op_id)`; index `(group_id, book_id, chapter)` |
@@ -446,6 +470,8 @@ PostgreSQL 17. Migrations are forward-only, numbered SQL files applied in a tran
 | `assistant_conversations` | `id` | index `user_id` |
 | `assistant_turns` | `id` | unique `(conversation_id, client_turn_id)`; partial unique `(conversation_id) where status in ('streaming','uncertain','dispatched','queued')` |
 | `transcript_entries` | `(conversation_id, runtime_session_id, runtime_seq)`; `position` identity is the `afterSeq` cursor | fk `turn_id` |
+
+The S21 migration fills the new columns for existing rows: a stored timing takes its chapter's current `content_sha256` and origin `source`, and a session whose recording has `verified` timing is pinned to it.
 
 Other persisted stores:
 
