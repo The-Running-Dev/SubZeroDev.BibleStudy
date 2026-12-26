@@ -339,3 +339,31 @@ Acceptance:
   - S20.6 Shared imported-CSB reading/downloads remain available to members, solo readers and former owners while operational records remain owner-only; missing or mismatched `OWNER_EMAIL` does not change either boundary. See ADR-0005.
 Evidence: `tests/unit/mail-status.test.ts`, `tests/integration/status.test.ts`, `tests/e2e/status.test.ts`. Local/CI validation and any live checks are reported separately in the pull request.
 Out of scope: S18 handover repetition, changing delivery/retry/authentication/connector/deployment behavior, resend controls, import management, monitoring subscriptions, paging and unrelated administration. Import manifests remain available through the existing import workflow, outside this slice.
+
+## S21 — Restore verse highlighting with our own timing
+Status: planned
+Delivers: Romans narration highlights the verse being read again, for both narrators, including on the live site.
+Touches: `tools/align/`, content import, import CLI, unit and integration tests, deploy and handover docs
+Depends on: S3
+Acceptance:
+  - S21.1 The owner marks every verse start of Romans 1 by ear for one narrator. The aligner's starts for that recording are within 0.75 s of the mark for at least 30 of 32 verses, and none is more than 2 s out. If this fails, the slice stops and returns to design.
+  - S21.2 For a recording where the two models differ by more than 1 s at a verse, the file leaves that start empty and `--timings` refuses it until an override is written.
+  - S21.3 `--timings` marks a matching recording `verified`; a file for other audio, or with a wrong verse count, changes nothing and is reported.
+  - S21.4 Re-running `--audio` for an imported chapter keeps the applied timing (I-19). A test fails if the rule is removed.
+  - S21.5 Romans 1–16 have timing files for `souer` and `hays`; the number of overridden verses is reported.
+  - S21.6 On the deployed site, Romans 1 highlights the verse being read and range play stops at the range end.
+Out of scope: timing for other books, translations without narration, editing timing inside the app, running the aligner on the server.
+
+## S22 — Compare two translations side by side
+Status: planned
+Delivers: A member can read a second translation next to the first, in the reader and in a study.
+Touches: client reader, study passage, passage component, styles, device preference, unit and browser tests
+Depends on: S2, S5, S14
+Acceptance:
+  - S22.1 Choosing **Compare with** shows both texts paired by verse in the reader and in a study; turning it off restores the single text. The choice survives a reload and is separate per account.
+  - S22.2 One member's choice changes nothing for another member and sends no study command.
+  - S22.3 From 700 px wide the texts are in two columns; at 320 and 360 px, also with 200 % text, the second sits under each verse with no horizontal scroll.
+  - S22.4 A verse missing from one translation keeps its row and says so.
+  - S22.5 Highlight, marked range and tap-to-mark act on the row. Both copyright notices show.
+  - S22.6 Offline, both downloaded chapters compare. With only the first downloaded, it shows alone and says why.
+Out of scope: more than two translations, marking word differences, comparing across different passages.

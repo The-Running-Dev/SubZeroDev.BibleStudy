@@ -7,6 +7,22 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 ---
 
+### 2026-12-26 — D-2026-12-26-01 Verse timing is measured by us (proposed)
+- **Context:** AO Lab publishes no BSB verse timing since 2026-11-17 (checked again 2026-12-26). The owner asked to restore verse highlighting.
+- **Chosen (proposed, accepted by merging):**
+  - An offline aligner on the owner's PC, two Whisper models that must agree, and owner overrides for the rest.
+  - Timing measured this way counts as `verified` under DOD-10 after the Romans 1 accuracy check (S21.1). The brief's rule that timing is never fabricated stands: an unmeasured or disputed start is never filled in by a guess.
+- **Rejected:** tapping every verse start by hand. It is accurate and needs no model, but it costs at least the running time of each recording, for each narrator.
+- **Rejected:** the `ethnosdev/bsb-audio` timings. They time synthesized voices, not the Souer and Hays recordings.
+- **Rejected:** `CalvinMagezi/berea` timings. Its release covers John only.
+- **Rejected:** torchaudio forced alignment. Its alignment APIs were removed in 2.9, and the MMS model is non-commercial.
+
+### 2026-12-26 — D-2026-12-26-02 Translation comparison is a personal view (proposed)
+- **Context:** the owner chose side-by-side translations, a P1 item in the brief.
+- **Chosen:** a per-device, per-account choice in the reader and the study, paired by verse, stacked on narrow screens.
+- **Rejected:** a shared, group-wide comparison. It needs a new command and state for something each reader can set alone.
+- **Rejected:** two columns at phone width. About 150 px per column is hard to read, above all with larger text.
+
 ### 2026-12-12 — The stack leaves proxy-net for a network of its own
 - **Context:** Infra issue 30 (slice S15) moves each app off the shared `proxy-net`, with BibleStudy as the pilot. Only the app and its tunnel connector used it; nothing in another stack calls BibleStudy by container name.
 - **Chosen:** A Compose-owned `edge` network for `biblestudy` (alias `biblestudy-app`) and `cloudflared`, not `internal` because the connector reaches Cloudflare. `internal` stays as it is. `PROXY_NETWORK` is removed.

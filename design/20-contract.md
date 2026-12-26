@@ -34,6 +34,8 @@ Each invariant names the module that maintains it.
   - `verified` means exactly `verseCount` strictly increasing values, all `< durationSeconds`.
 - **I-14** A Narrator with `enabled = false` (no recorded license) is never offered or imported.
 
+- **I-19** Timing applied from a file belongs to the recording whose `mediaSha256` the file names. An audio import that finds no source timing never replaces a stored timing for the same `mediaSha256`.
+
 ### study
 - **I-15** At most one StudySession per group has `status = 'active'`.
 - **I-16** PlaybackState `revision` increases by exactly 1 per applied command.
@@ -384,6 +386,31 @@ function saveDraft(draft: { userId: Uuid; id: string; groupId: Uuid; verses: str
 function switchAccount(nextUserId: Uuid | null): Promise<void>;   // broadcasts to every window
 function requestUpdate(): Promise<{ applied: true } | { applied: false; reason: 'live_session' | 'signing_in' | 'multiple_windows' }>;
 ```
+
+### verse timing (S21)
+
+```ts
+// Written by tools/align, read by import-content --timings. One per recording, named <mediaSha256>.json.
+interface TimingFile {
+  version: 1; mediaSha256: string; bookId: BookId; chapter: number; narratorId: string; verseCount: number;
+  tool: { name: 'faster-whisper'; version: string; models: [string, string] };
+  wordMatch: [number, number];                    // share of the chapter's words each model matched, 0..1
+  modelStarts: [(number | null)[], (number | null)[]];
+  starts: (number | null)[];                      // null where the models disagree or one found nothing
+  overrides: Record<string, number>;              // verse number to seconds, written by the owner
+}
+```
+
+`import-content --timings <folder>` runs alone: no `--books` or `--audio`. It writes one ImportManifest and exits non-zero when any file is refused. A refused file changes nothing and is named with its reason: unknown `mediaSha256`, a different book, chapter, narrator or verse count, a verse with neither a start nor an override, or a `wordMatch` under 0.95.
+
+### comparing translations (S22)
+
+```ts
+// pure, client. One row per verse number in either chapter, ascending.
+function pairVerses(first: ChapterView, second: ChapterView): { number: number; first: string | null; second: string | null }[];
+```
+
+The choice is stored on the device, keyed by `userId`. No HTTP or WebSocket message changes.
 
 ## Persisted schemas
 

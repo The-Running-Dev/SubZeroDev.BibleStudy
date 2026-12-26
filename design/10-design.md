@@ -514,6 +514,40 @@ Commands queued while disconnected are dropped, never replayed (DOD-11, DOD-26).
 
 **Downloads.** One download per chapter at a time, enforced by a Web Lock named after the chapter.
 
+## Verse timing made by us (S21)
+
+AO Lab has published no verse timing for BSB since 2026-11-17, so a newly imported recording has `timingStatus = 'absent'`. We make the timing ourselves, offline, from the same audio files. Proposed: D-2026-12-26-01.
+
+- **Aligner** (`tools/align/`, Python with pinned versions, run on the owner's PC, never in the app or its image):
+  - downloads each chapter's recording and text from AO Lab;
+  - transcribes it with two Whisper models (`base.en`, `small.en`) and word timestamps;
+  - matches each transcript to the chapter's words and takes each verse's first matched word as its start;
+  - writes one timing file per recording, named by the audio's SHA-256, with both models' starts, the chosen starts, each model's word match and the tool and model versions.
+- **Acceptance per verse.** The models agree within 1 s: the `small.en` start is chosen. Otherwise the verse is flagged, and the file is not usable until the owner writes a start for it under `overrides`.
+- **Import.** `import-content --timings <folder>` applies a file only to the recording whose `mediaSha256` it names. The existing validation (I-13) decides `verified` or `rejected`. No file with a flagged verse, or with a word match under 0.95, is applied.
+- **Keeping it.** A later audio import of the same audio bytes that finds no source timing keeps the stored timing. Without this rule a re-run of `--audio` would erase it.
+- **Downloads already on a device** keep the timing they were saved with. Downloading the chapter again picks up the new timing.
+- **Scope.** Romans first (16 chapters, two narrators). Other books use the same commands.
+
+**Evidence from a trial on Romans 1, 2026-12-26** (four CPU cores; no hand-marked reference exists, so accuracy is not measured):
+
+| Narrator | Word match, base / small | Verses over 1 s apart | Time, base + small |
+|---|---|---|---|
+| `hays` (317 s) | 0.983 / 1.000 | verse 1 (1.9 s) | 91 s |
+| `souer` (275 s) | 0.977 / 0.999 | verse 14 (6.4 s) | 74 s |
+
+The trial needed `av<17` with `faster-whisper` 1.2.1.
+
+## Comparing two translations (S22)
+
+A member can read a second translation beside the first, in the reader and in a study (brief, P1).
+
+- **Choice.** A **Compare with** selector, off by default. It is kept on the device per account and translation-independent of the group: it sends no command and changes no shared state.
+- **Data.** The client loads the second chapter with the existing chapter request, or from that account's download when the server cannot be reached. No new server route or table.
+- **Layout.** Rows are paired by verse number. From 700 CSS pixels wide the two texts sit in two columns; below that the second text sits under each verse, so nothing scrolls sideways at 320 px.
+- **Gaps.** A verse only one translation has keeps its row, and the other side says it is not in that translation.
+- **One set of extras.** Verse highlight, marked range and tap-to-mark act on the whole row. Headings and footnotes come from the first translation. Both copyright notices show.
+
 ## Alternatives considered
 
 1. **Overall architecture.**
