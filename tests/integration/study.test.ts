@@ -356,6 +356,30 @@ describe('commands', () => {
     await closeClient(olive);
     await closeClient(mark);
   });
+  test('ESV shared stays ESV in manual mode, keeping the marked verse from CSB and back to BSB narration', async () => {
+    const { owner, groupId } = await ownerAndMember();
+    const { sessionId } = await start(owner.cookie, groupId);
+    const olive = await connect(owner.cookie);
+    await olive.join(sessionId);
+    const esv = await olive.command(sessionId, 0, { kind: 'set_translation', translationId: 'ESV' });
+    assert.equal(esv.outcome, 'applied');
+    assert.equal(esv.state.translationId, 'ESV');
+    assert.equal(esv.state.mode, 'manual');
+    assert.equal(esv.state.recording, null);
+    assert.equal(esv.state.manualVerse, 1);
+
+    await olive.command(sessionId, 1, { kind: 'set_manual_verse', verse: 5 });
+    const csb = await olive.command(sessionId, 2, { kind: 'set_translation', translationId: 'CSB' });
+    const again = await olive.command(sessionId, 3, { kind: 'set_translation', translationId: 'ESV' });
+    assert.equal(csb.state.translationId, 'CSB');
+    assert.equal(again.state.translationId, 'ESV');
+    assert.equal(again.state.manualVerse, 5);
+
+    const bsb = await olive.command(sessionId, 4, { kind: 'set_translation', translationId: 'BSB' });
+    assert.equal(bsb.state.mode, 'narration');
+    assert.equal(bsb.state.positionSeconds, 4 * verseSeconds);
+    await closeClient(olive);
+  });
 });
 
 describe('the room', () => {
