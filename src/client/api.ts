@@ -53,6 +53,9 @@ export class ApiFailure extends Error {
   }
 }
 
+// No answer at all, or a server that is down: the device's own copy is used if there is one.
+export const unreachable = (error: unknown) => error instanceof TypeError || (error instanceof ApiFailure && error.status >= 500);
+
 // `keepalive` lets a request finish after the page is gone (a place saved on leaving).
 async function call<T>(method: string, url: string, body?: unknown, keepalive = false): Promise<T> {
   const response = await fetch(url, {

@@ -5,6 +5,7 @@ import { adjacentChapter, bookById } from '../shared/books.ts';
 import { verseAtSeconds } from '../shared/playback.ts';
 import { formatReference, parseReference } from '../shared/reference.ts';
 import { ApiFailure, api, messageFor } from './api.ts';
+import { CompareSelect, useCompareChoice, useCompared } from './Compare.tsx';
 import { connectLive } from './live.ts';
 import type { Live, LiveStatus } from './live.ts';
 import { Passage } from './Passage.tsx';
@@ -486,6 +487,12 @@ function StudyPassage(props: {
   const [displayError, setDisplayError] = useState<string | null>(null);
   const [translations, setTranslations] = useState<TranslationView[]>([]);
   const translationId = display ?? state.translationId;
+  const [compareChoice, chooseCompare] = useCompareChoice(props.userId);
+  const first = text.kind === 'ready' ? text.chapter : null;
+  const compared = useCompared(props.userId, first, compareChoice);
+  const second = compared?.state === 'ready' ? compared : null;
+  const translationIds: TranslationId[] = translations.length ? translations.map((t) => t.id) : ['BSB'];
+  const noticeFor = (id: TranslationId) => translations.find((t) => t.id === id)?.copyrightNotice;
 
   useEffect(() => {
     api
@@ -564,7 +571,7 @@ function StudyPassage(props: {
           Your display translation
           <select value={display ?? ''} onChange={(e) => chooseDisplay(e.target.value === '' ? null : (e.target.value as TranslationId))}>
             <option value="">Same as the group ({state.translationId})</option>
-            {(translations.length ? translations.map((t) => t.id) : (['BSB'] as TranslationId[])).map((id) => (
+            {translationIds.map((id) => (
               <option key={id} value={id}>
                 {id}
               </option>
@@ -577,12 +584,20 @@ function StudyPassage(props: {
           </p>
         )}
         {displayError && <p role="alert">{displayError}</p>}
+        <CompareSelect shown={first?.translationId ?? translationId} choice={compareChoice} translations={translationIds} onChoose={chooseCompare} />
       </header>
       {props.children}
       <article className="passage" aria-busy={text.kind === 'loading'}>
         {text.kind === 'unavailable' && <p role="status">{text.message}</p>}
         {text.kind === 'ready' && text.fallback && <p className="player-note">{text.fallback}</p>}
-        {text.kind === 'ready' && <Passage chapter={text.chapter} marked={marked} playing={props.verse} onTap={state.mode === 'manual' ? props.onTapVerse : undefined} />}
+        {compared?.state === 'missing' && (
+          <p className="player-note" role="status">
+            {compared.message}
+          </p>
+        )}
+        {text.kind === 'ready' && <Passage chapter={text.chapter} second={second?.chapter} marked={marked} playing={props.verse} onTap={state.mode === 'manual' ? props.onTapVerse : undefined} />}
+        {first && second && noticeFor(first.translationId) && <p className="copyright">{noticeFor(first.translationId)}</p>}
+        {second && noticeFor(second.chapter.translationId) && <p className="copyright">{noticeFor(second.chapter.translationId)}</p>}
       </article>
       <nav className="chapter-nav" aria-label="Chapters">
         <button type="button" className="secondary" disabled={!previous} onClick={() => previous && go(previous)}>

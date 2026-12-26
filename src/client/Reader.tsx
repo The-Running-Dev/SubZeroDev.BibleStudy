@@ -3,10 +3,11 @@ import type { FormEvent } from 'react';
 import type { ChapterView, PassageRef, SoloPosition, SyncOp, TranslationId, TranslationView } from '../shared/api.ts';
 import { adjacentChapter, bookById, books } from '../shared/books.ts';
 import { formatReference, parseReference } from '../shared/reference.ts';
-import { ApiFailure, api, messageFor } from './api.ts';
+import { ApiFailure, api, messageFor, unreachable } from './api.ts';
 import { AssistantPanel } from './Assistant.tsx';
 import { Download } from './Download.tsx';
 import { BibleDownload } from './BibleDownload.tsx';
+import { CompareSelect, useCompareChoice, useCompared } from './Compare.tsx';
 import { Notes, inChapter } from './Notes.tsx';
 import { downloadedTranslations, offlineChapter } from './offline.ts';
 import type { OfflineChapter } from './offline.ts';
@@ -18,9 +19,6 @@ import { ReaderQuestions } from './Questions.tsx';
 
 // `device` is set when the chapter came from a download because the server could not be reached (S14.2).
 type Text = { kind: 'loading' } | { kind: 'ready'; chapter: ChapterView; device: OfflineChapter | null } | { kind: 'unavailable'; message: string };
-
-// No answer at all, or a server that is down: the device's own copy is used if there is one.
-const unreachable = (error: unknown) => error instanceof TypeError || (error instanceof ApiFailure && error.status >= 500);
 
 const start: PassageRef = { bookId: 'ROM', chapter: 1, startVerse: null, endVerse: null };
 // The solo position is saved once the reader has stayed put this long.
@@ -52,6 +50,9 @@ export function Reader(props: { groupId: string | null; userId: string }) {
   // The next try at sending what the device holds, while the server cannot be reached.
   const sendLater = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
+  const [compareChoice, chooseCompare] = useCompareChoice(props.userId);
+  // The chapter and jump already scrolled to.
+  const scrolledFor = useRef<{ shown: ChapterView; at: PassageRef } | null>(null);
 
   function restoreFrom(p: SoloPosition | null) {
     // A reader who already moved keeps their place.
@@ -199,20 +200,29 @@ export function Reader(props: { groupId: string | null; userId: string }) {
 
   const shown = text.kind === 'ready' && text.chapter.bookId === at.bookId && text.chapter.chapter === at.chapter ? text.chapter : null;
 
+  const compared = useCompared(props.userId, shown, compareChoice);
+  const pairing = compared?.state === 'loading';
+
   // A jump to a verse scrolls it into view once its chapter is on screen; a plain chapter starts at the top.
   // `at` is a new object on every jump, so entering the same reference again scrolls back to it.
   useEffect(() => {
-    if (!shown) return;
+    // The second text changes the rows' heights, so the jump waits for it; choosing one later keeps the reader's place.
+    if (!shown || pairing) return;
+    if (scrolledFor.current?.shown === shown && scrolledFor.current.at === at) return;
+    scrolledFor.current = { shown, at };
     const target = at.startVerse === null ? null : document.getElementById(`v-${at.startVerse}`);
     if (target) target.scrollIntoView({ block: 'center' });
     else window.scrollTo({ top: 0 });
     if (at.startVerse !== null && !target) setEntryError(`${formatReference({ ...at, startVerse: null, endVerse: null })} has ${shown.verseCount} verses.`);
-  }, [shown, at]);
+  }, [shown, at, pairing]);
 
   const book = bookById(at.bookId)!;
   const device = text.kind === 'ready' ? text.device : null;
   const translation = translations.find((t) => t.id === translationId) ?? device?.translation ?? undefined;
   const notice = translation?.copyrightNotice;
+  const second = compared?.state === 'ready' ? compared : null;
+  const secondNotice = second && (translations.find((t) => t.id === second.chapter.translationId) ?? second.translation)?.copyrightNotice;
+  const translationIds = [...new Set<TranslationId>(['BSB', ...translations.map((t) => t.id), translationId])];
   const previous = adjacentChapter(at, -1);
   const next = adjacentChapter(at, 1);
   const go = (bookId: string, chapter: number) => {
@@ -249,7 +259,7 @@ export function Reader(props: { groupId: string | null; userId: string }) {
             }}
             aria-label="Translation"
           >
-            {[...new Set<TranslationId>(['BSB', ...translations.map((t) => t.id), translationId])].map((id) => (
+            {translationIds.map((id) => (
               <option key={id} value={id}>
                 {id}
               </option>
@@ -269,6 +279,7 @@ export function Reader(props: { groupId: string | null; userId: string }) {
               </option>
             ))}
           </select>
+          <CompareSelect shown={translationId} choice={compareChoice} translations={translationIds} onChoose={chooseCompare} />
         </div>
         <form className="reader-jump" onSubmit={jump}>
           <input value={entry} onChange={(e) => setEntry(e.target.value)} placeholder="Go to, e.g. Romans 3:12" aria-label="Reference" enterKeyHint="go" />
@@ -286,8 +297,14 @@ export function Reader(props: { groupId: string | null; userId: string }) {
 
       <article className="passage" aria-busy={text.kind === 'loading'}>
         {text.kind === 'unavailable' && <p role="status">{text.message}</p>}
-        {text.kind === 'ready' && <Passage chapter={text.chapter} marked={marked} playing={shown ? playing : null} />}
+        {compared?.state === 'missing' && (
+          <p className="player-note" role="status">
+            {compared.message}
+          </p>
+        )}
+        {text.kind === 'ready' && <Passage chapter={text.chapter} second={second?.chapter} marked={marked} playing={shown ? playing : null} />}
         {text.kind === 'ready' && notice && <p className="copyright">{notice}</p>}
+        {secondNotice && <p className="copyright">{secondNotice}</p>}
       </article>
 
       <nav className="chapter-nav" aria-label="Chapters">

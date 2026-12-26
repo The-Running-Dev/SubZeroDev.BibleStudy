@@ -355,7 +355,7 @@ Acceptance:
 Out of scope: timing for other books, translations without narration, editing timing inside the app, running the aligner on the server.
 
 ## S22 — Compare two translations side by side
-Status: planned
+Status: implemented; validation recorded in the pull request
 Delivers: A member can read a second translation next to the first, in the reader and in a study.
 Touches: client reader, study passage, passage component, styles, device preference, unit and browser tests
 Depends on: S2, S5, S14

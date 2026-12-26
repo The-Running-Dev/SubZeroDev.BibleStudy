@@ -1,12 +1,15 @@
 import { Fragment } from 'react';
 import type { ChapterView } from '../shared/api.ts';
+import { pairVerses } from './compare.ts';
 
+// With `second`, each verse is a row holding both translations; headings and footnotes stay the first one's.
 // `onTap` makes each verse a button (the shared manual verse marker).
-export function Passage(props: { chapter: ChapterView; marked: (verse: number) => boolean; playing: number | null; onTap?: (verse: number) => void }) {
-  const { chapter } = props;
+export function Passage(props: { chapter: ChapterView; second?: ChapterView; marked: (verse: number) => boolean; playing: number | null; onTap?: (verse: number) => void }) {
+  const { chapter, second } = props;
+  const rows = second ? pairVerses(chapter, second) : chapter.verses.map((v) => ({ number: v.number, first: v.text, second: null }));
   return (
     <>
-      {chapter.verses.map((verse) => (
+      {rows.map((verse) => (
         <Fragment key={verse.number}>
           {chapter.headings
             .filter((h) => h.beforeVerse === verse.number)
@@ -17,7 +20,7 @@ export function Passage(props: { chapter: ChapterView; marked: (verse: number) =
             ))}
           <p
             id={`v-${verse.number}`}
-            className={['verse', props.marked(verse.number) && 'marked', props.playing === verse.number && 'playing'].filter(Boolean).join(' ')}
+            className={['verse', second && 'compared', props.marked(verse.number) && 'marked', props.playing === verse.number && 'playing'].filter(Boolean).join(' ')}
             aria-current={props.marked(verse.number) ? 'true' : undefined}
             data-playing={props.playing === verse.number ? 'true' : undefined}
             role={props.onTap ? 'button' : undefined}
@@ -25,8 +28,22 @@ export function Passage(props: { chapter: ChapterView; marked: (verse: number) =
             onClick={props.onTap ? () => props.onTap!(verse.number) : undefined}
             onKeyDown={props.onTap ? (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), props.onTap!(verse.number)) : undefined}
           >
-            <sup className="verse-number">{verse.number}</sup>
-            {verse.text}
+            {second ? (
+              <>
+                <span className="compare-text">
+                  <sup className="verse-number">{verse.number}</sup>
+                  {verse.first ?? <em className="compare-gap">Not in {chapter.translationId}.</em>}
+                </span>{' '}
+                <span className="compare-text compare-second">
+                  <span className="compare-label">{second.translationId}</span> {verse.second ?? <em className="compare-gap">Not in {second.translationId}.</em>}
+                </span>
+              </>
+            ) : (
+              <>
+                <sup className="verse-number">{verse.number}</sup>
+                {verse.first}
+              </>
+            )}
           </p>
         </Fragment>
       ))}
