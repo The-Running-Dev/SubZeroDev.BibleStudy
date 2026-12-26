@@ -417,7 +417,7 @@ type TimingFileResult =
 - an unknown `mediaSha256`, or a different book, chapter, narrator or verse count;
 - a `contentSha256` that is not the stored chapter's;
 - a verse `deriveStarts` reports as missing;
-- a `wordMatch` under 0.95;
+- two `wordMatch` values under 0.95;
 - derived starts that fail I-13.
 
 `unchanged` means the recording already has these starts from a file with the same SHA-256.

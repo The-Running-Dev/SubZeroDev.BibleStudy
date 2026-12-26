@@ -546,7 +546,7 @@ The importer derives each verse's start; the file cannot assert one.
 
 No listener checks the starts, so their accuracy is not measured (D-2026-12-26-04).
 
-A file is also refused when any word match is under 0.95, when its identity does not match the stored recording and chapter, or when the derived starts fail I-13. A refused file changes nothing. `--timings` never stores a `rejected` timing, and any refusal makes the command exit non-zero.
+A file is also refused when two of the word matches are under 0.95, when its identity does not match the stored recording and chapter, or when the derived starts fail I-13. A refused file changes nothing. `--timings` never stores a `rejected` timing, and any refusal makes the command exit non-zero.
 
 ### Applying a file
 

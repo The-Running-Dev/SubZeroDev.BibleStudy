@@ -248,7 +248,7 @@ describe('narration from a fixture source', () => {
       [{ verseCount: 24, modelStarts: [flat.slice(1), flat.slice(1), flat.slice(1)] }, /verse count 24/],
       [{ modelStarts: [flat, flat, flat] }, /not after/],
       [{ modelStarts: [gap, gap, gap] }, /no agreed start for verse 4/],
-      [{ wordMatch: [1, 0.9, 1] }, /word match 0\.900/],
+      [{ wordMatch: [0.8, 0.9, 1] }, /word match 0\.900/],
       [{ overrides: { '26': 1 } }, /override 26/],
     ];
     for (const [change, reason] of bad) {

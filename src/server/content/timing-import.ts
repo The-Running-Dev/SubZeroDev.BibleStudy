@@ -73,8 +73,9 @@ interface RecordingRow {
 
 async function applyFile(deps: { db: Db; clock: Clock }, manifestId: string, name: string, text: string, fileSha256: string): Promise<TimingFileResult> {
   const file = parseTimingFile(text);
-  const low = file.wordMatch.find((m) => m < minWordMatch);
-  if (low !== undefined) refuse(`word match ${low.toFixed(3)} is under ${minWordMatch}`);
+  // A start needs two models, so two of the three must have followed the chapter.
+  const second = [...file.wordMatch].sort((a, b) => b - a)[1];
+  if (second < minWordMatch) refuse(`word match ${second.toFixed(3)} is under ${minWordMatch} for two of the models`);
 
   return withTransaction(deps.db, async (tx) => {
     // Chapter first, then recording: an audio import and a text import take the same locks (I-29).
