@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { PassageRef, RecordingsResponse, RecordingView, TranslationView } from '../shared/api.ts';
 import { formatReference } from '../shared/reference.ts';
 import { api, messageFor } from './api.ts';
@@ -16,14 +17,15 @@ export interface DevicePlayback {
 
 // Solo playback of the displayed chapter (S3). `onVerse` gets the verse being read, or null when none is.
 // With `device`, the chapter is being read from a download and nothing is fetched.
-export function Player(props: { translation: TranslationView | undefined; at: PassageRef; verseCount: number | null; onVerse: (verse: number | null) => void; device?: DevicePlayback }) {
-  const { translation, at, verseCount, onVerse, device } = props;
+export function Player(props: { translation: TranslationView | undefined; at: PassageRef; verseCount: number | null; onVerse: (verse: number | null) => void; narratorId: string | null; onNarrator: (id: string) => void; barSlot: HTMLElement | null; device?: DevicePlayback }) {
+  const { translation, at, verseCount, onVerse, device, narratorId, barSlot } = props;
   const audio = useRef<HTMLAudioElement>(null);
   // A range play stops when the next verse starts; the last verse of the range stays highlighted until the next seek or play.
   const stopAt = useRef<{ from: number; seconds: number; verse: number } | null>(null);
   const held = useRef<number | null>(null);
   const [state, setState] = useState<Listing>({ kind: 'loading' });
-  const [narratorId, setNarratorId] = useState<string | null>(null);
+  // Whether the recording has been started, and is playing now.
+  const [progress, setProgress] = useState<'idle' | 'playing' | 'paused'>('idle');
   const [loadError, setLoadError] = useState<string | null>(null);
   const narrated = translation?.narration.state === 'available';
 
@@ -65,6 +67,7 @@ export function Player(props: { translation: TranslationView | undefined; at: Pa
   // A new chapter or narrator starts with nothing highlighted.
   useEffect(() => {
     setLoadError(null);
+    setProgress('idle');
     stopAt.current = null;
     held.current = null;
     onVerse(null);
@@ -168,7 +171,7 @@ export function Player(props: { translation: TranslationView | undefined; at: Pa
       {recording && (
         <>
           <div className="player-row">
-            <select value={recording.narratorId} onChange={(e) => setNarratorId(e.target.value)} aria-label="Narrator">
+            <select value={recording.narratorId} onChange={(e) => props.onNarrator(e.target.value)} aria-label="Narrator">
               {recordings.map((r) => (
                 <option key={r.narratorId} value={r.narratorId}>
                   {r.narratorName}
@@ -178,11 +181,6 @@ export function Player(props: { translation: TranslationView | undefined; at: Pa
             <span className="player-label" data-testid="narration-label">
               {recording.narratorName} · {translation.name}
             </span>
-            {range && (
-              <button type="button" className="secondary" disabled={!canPlayRange} onClick={() => void playRange()}>
-                Play {formatReference(at)}
-              </button>
-            )}
           </div>
           <audio
             ref={audio}
@@ -190,6 +188,9 @@ export function Player(props: { translation: TranslationView | undefined; at: Pa
             controls
             preload="metadata"
             aria-label={`${formatReference({ ...at, startVerse: null, endVerse: null })} read by ${recording.narratorName}`}
+            onPlay={() => setProgress('playing')}
+            onPause={() => setProgress('paused')}
+            onEnded={() => setProgress('idle')}
             onError={() => setLoadError('Narration unavailable for this chapter: the recording could not be loaded.')}
           />
           {recording.timing.status !== 'verified' && (
@@ -197,6 +198,22 @@ export function Player(props: { translation: TranslationView | undefined; at: Pa
               Verse following unavailable for this recording
             </p>
           )}
+          {barSlot &&
+            createPortal(
+              <>
+                {range && (
+                  <button type="button" className="secondary" disabled={!canPlayRange} onClick={() => void playRange()}>
+                    Play {formatReference(at)}
+                  </button>
+                )}
+                {progress !== 'idle' && (
+                  <button type="button" onClick={() => (progress === 'playing' ? audio.current?.pause() : void audio.current?.play().catch(() => undefined))}>
+                    {progress === 'playing' ? 'Pause' : 'Resume'}
+                  </button>
+                )}
+              </>,
+              barSlot,
+            )}
           {loadError && (
             <p className="player-note" role="alert">
               {loadError}

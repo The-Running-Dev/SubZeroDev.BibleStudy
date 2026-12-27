@@ -7,6 +7,15 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 ---
 
+### 2026-12-27 — D-2026-12-27-01 The page follows the verse being read
+- **Context:** a walkthrough found the highlighted verse usually off screen. The owner asked for all six findings to be fixed.
+- **Chosen:**
+  - When the highlighted verse changes and is not wholly visible, the page scrolls it to the middle. It holds still for 4 s after a scroll by hand, and while a textarea has focus.
+  - In a study the chapter follows the playback controls directly; settings, presence, questions and wrap-up moved below the chapter. Only the Play and seek row is sticky, with a "Questions (n)" button that scrolls to them.
+  - When reading alone, "Play <range>" and Pause/Resume sit in the sticky reader bar.
+- **Accepted cost:** open questions are no longer on the first screen of a study.
+- **Rejected:** making the whole study control block sticky (at 200 % text it covered the screen); a setting to turn following off (not asked for).
+
 ### 2026-12-26 — D-2026-12-26-04 Verse timing is cross-checked by machine, not by ear (proposed)
 - **Context:** the owner will not do any listening, and asked for everything possible to be automatic. S21.1 required them to mark Romans 1 by ear.
 - **Chosen (proposed, accepted by merging):**

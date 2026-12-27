@@ -216,9 +216,28 @@ button:disabled {
   min-width: 0;
 }
 
+.bar-slot:empty {
+  display: none;
+}
+
+/* In a study the passage controls scroll away; the playback controls stay. */
+.study-header {
+  position: static;
+}
+
+.study-transport {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: Canvas;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #9ca3af;
+}
+
 /* S17: on a short screen (landscape, or the keyboard up) the bar scrolls away instead of covering the chapter. */
 @media (max-height: 34rem) {
-  .reader-bar {
+  .reader-bar,
+  .study-transport {
     position: static;
   }
 }
@@ -322,8 +341,12 @@ button:disabled {
   margin: 0.75rem 0;
 }
 
-.study-controls input[type='range'] {
+.study-position {
   width: 100%;
+}
+
+.study-transport p {
+  margin: 0 0 0.5rem;
 }
 
 .study-status {

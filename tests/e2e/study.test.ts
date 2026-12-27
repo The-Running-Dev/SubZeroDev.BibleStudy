@@ -120,7 +120,31 @@ async function activeSessionId(): Promise<string> {
   return (await h.db.query(`SELECT id FROM study_sessions WHERE status = 'active'`)).rows[0].id;
 }
 
+async function expectOnScreen(client: Client, selector: string): Promise<void> {
+  const handle = await client.page.locator(selector).elementHandle();
+  await client.page.waitForFunction(
+    (element) => {
+      const box = element!.getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= window.innerHeight;
+    },
+    handle,
+    { timeout: 5_000 },
+  );
+}
+
 describe('studying together', () => {
+  test('the shared verse and Play stay on screen, and a new chapter starts at the top', async () => {
+    const olive = await openStudy('olive');
+    await expectOnScreen(olive, '#v-1');
+    await olive.page.getByLabel('Study passage').fill('Romans 1:28');
+    await olive.page.getByRole('button', { name: 'Set', exact: true }).click();
+    await expectOnScreen(olive, '#v-28');
+    await expectOnScreen(olive, 'button:text-is("Play")');
+
+    await olive.page.getByRole('navigation', { name: 'Chapters' }).getByRole('button', { name: 'Romans 2' }).click();
+    await olive.page.waitForFunction(() => document.querySelector('[data-testid="study-reference"]')!.textContent === 'Romans 2' && window.scrollY === 0);
+  });
+
   test('S5.4 three clients play Romans 1 for 120 s with drift p95 ≤ 500 ms', async () => {
     const clients = [await openStudy('olive'), await openStudy('mark'), await openStudy('ruth')];
     await clients[0].page.getByRole('button', { name: 'Play', exact: true }).click();
