@@ -6,6 +6,7 @@ import { verseAtSeconds } from '../shared/playback.ts';
 import { formatReference, parseReference } from '../shared/reference.ts';
 import { ApiFailure, api, messageFor } from './api.ts';
 import { CompareSelect, useCompareChoice, useCompared } from './Compare.tsx';
+import { showPassage } from './follow.ts';
 import { connectLive } from './live.ts';
 import type { Live, LiveStatus } from './live.ts';
 import { Passage } from './Passage.tsx';
@@ -153,6 +154,7 @@ function LiveStudy(props: { groupId: string; userId: string; sessionId: string; 
   const [, setNow] = useState(0);
   const live = useRef<Live | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
+  const questionList = useRef<HTMLElement>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
   const lastDrift = useRef<number | null>(null);
@@ -314,49 +316,65 @@ function LiveStudy(props: { groupId: string; userId: string; sessionId: string; 
           {connectionNote(status)}
         </p>
       )}
-      <StudyPassage state={state} userId={props.userId} verse={verse} onSetPassage={(passage) => send({ kind: 'set_passage', passage })} onTapVerse={(v) => send({ kind: 'set_manual_verse', verse: v })}>
+      <StudyPassage state={state} userId={props.userId} verse={verse} onSetPassage={(passage) => send({ kind: 'set_passage', passage })} onTapVerse={(v) => send({ kind: 'set_manual_verse', verse: v })}
+        transport={
+          <>
+            <p className="study-status" data-testid="study-status" aria-live="polite">
+              {statusLine(state)}
+            </p>
+            {/* Only this row stays on screen: with large text on a small phone, more would cover the chapter. */}
+            <div className="study-transport" data-sticky>
+              {notice && <p role="alert">{notice}</p>}
+              {state.mode === 'narration' && state.recording && (
+                <div className="player-row">
+                  <button type="button" onClick={() => send({ kind: state.status === 'playing' ? 'pause' : 'play' })}>
+                    {state.status === 'playing' ? 'Pause' : 'Play'}
+                  </button>
+                  <button type="button" className="secondary" aria-label="Back 10 seconds" onClick={() => send({ kind: 'seek', positionSeconds: positionNow() - 10 })}>
+                    −10 s
+                  </button>
+                  <button type="button" className="secondary" aria-label="Forward 10 seconds" onClick={() => send({ kind: 'seek', positionSeconds: positionNow() + 10 })}>
+                    +10 s
+                  </button>
+                  <span className="player-label" data-testid="study-position">
+                    {clock(position - (range?.start ?? 0))} / {clock((range?.end ?? 0) - (range?.start ?? 0))}
+                  </span>
+                  {blocked && (
+                    <button type="button" onClick={joinAudio}>
+                      Tap to join audio
+                    </button>
+                  )}
+                  {visible.length > 0 && (
+                    <button type="button" className="link" onClick={() => questionList.current?.scrollIntoView({ block: 'start' })}>
+                      Questions ({visible.length})
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            {state.mode === 'narration' && state.recording && (
+              <>
+                {range && (
+                  <input
+                    type="range"
+                    className="study-position"
+                    aria-label="Position"
+                    min={range.start}
+                    max={range.end}
+                    step={0.5}
+                    value={scrub ?? position}
+                    onChange={(e) => setScrub(Number(e.target.value))}
+                    onPointerUp={() => scrub !== null && (send({ kind: 'seek', positionSeconds: scrub }), setScrub(null))}
+                    onKeyUp={() => scrub !== null && (send({ kind: 'seek', positionSeconds: scrub }), setScrub(null))}
+                  />
+                )}
+                <audio ref={audio} key={state.recording.mediaUrl} src={state.recording.mediaUrl} preload="auto" aria-label={`${formatReference(state.passage)} read by ${state.recording.narratorName}`} />
+              </>
+            )}
+          </>
+        }
+      >
         <div className="study-controls">
-          <p className="study-status" data-testid="study-status" aria-live="polite">
-            {statusLine(state)}
-          </p>
-          {notice && <p role="alert">{notice}</p>}
-          {state.mode === 'narration' && state.recording && (
-            <>
-              <div className="player-row">
-                <button type="button" onClick={() => send({ kind: state.status === 'playing' ? 'pause' : 'play' })}>
-                  {state.status === 'playing' ? 'Pause' : 'Play'}
-                </button>
-                <button type="button" className="secondary" aria-label="Back 10 seconds" onClick={() => send({ kind: 'seek', positionSeconds: positionNow() - 10 })}>
-                  −10 s
-                </button>
-                <button type="button" className="secondary" aria-label="Forward 10 seconds" onClick={() => send({ kind: 'seek', positionSeconds: positionNow() + 10 })}>
-                  +10 s
-                </button>
-                <span className="player-label" data-testid="study-position">
-                  {clock(position - (range?.start ?? 0))} / {clock((range?.end ?? 0) - (range?.start ?? 0))}
-                </span>
-              </div>
-              {range && (
-                <input
-                  type="range"
-                  aria-label="Position"
-                  min={range.start}
-                  max={range.end}
-                  step={0.5}
-                  value={scrub ?? position}
-                  onChange={(e) => setScrub(Number(e.target.value))}
-                  onPointerUp={() => scrub !== null && (send({ kind: 'seek', positionSeconds: scrub }), setScrub(null))}
-                  onKeyUp={() => scrub !== null && (send({ kind: 'seek', positionSeconds: scrub }), setScrub(null))}
-                />
-              )}
-              {blocked && (
-                <button type="button" onClick={joinAudio}>
-                  Tap to join audio
-                </button>
-              )}
-              <audio ref={audio} key={state.recording.mediaUrl} src={state.recording.mediaUrl} preload="auto" aria-label={`${formatReference(state.passage)} read by ${state.recording.narratorName}`} />
-            </>
-          )}
           {waiting && <p className="player-note" role="status">Preparing narration…</p>}
           {state.mode === 'manual' && <p className="player-note">Reading together — tap a verse to mark it for everyone.</p>}
           <StudySettings state={state} send={send} />
@@ -369,7 +387,7 @@ function LiveStudy(props: { groupId: string; userId: string; sessionId: string; 
               </li>
             ))}
           </ul>
-          <section className="questions" aria-label="Questions">
+          <section className="questions" aria-label="Questions" ref={questionList}>
             <h2>Questions</h2>
             <div aria-live="polite">
               <QuestionList groupId={groupId} userId={props.userId} questions={visible} onChanged={() => setQuestionsLoad((n) => n + 1)} empty="No open questions yet." />
@@ -475,6 +493,8 @@ function StudyPassage(props: {
   verse: number | null;
   onSetPassage: (passage: PassageRef) => void;
   onTapVerse: (verse: number) => void;
+  // The playback controls, which stay on screen over the text; `children` follow the chapter.
+  transport: ReactNode;
   children: ReactNode;
 }) {
   const { state } = props;
@@ -538,6 +558,13 @@ function StudyPassage(props: {
     };
   }, [translationId, bookId, chapter]);
 
+  // Everyone follows the shared passage: a new one is brought into view once its chapter is on screen.
+  const ready = text.kind === 'ready' && text.chapter.bookId === bookId && text.chapter.chapter === chapter;
+  const { startVerse: from, endVerse: to } = state.passage;
+  useEffect(() => {
+    if (ready) showPassage(from);
+  }, [ready, bookId, chapter, from, to]);
+
   function jump(event: FormEvent) {
     event.preventDefault();
     const ref = parseReference(entry);
@@ -558,7 +585,7 @@ function StudyPassage(props: {
 
   return (
     <>
-      <header className="reader-bar">
+      <header className="reader-bar study-header">
         <h1 aria-live="polite" data-testid="study-reference">
           {formatReference(state.passage)}
         </h1>
@@ -586,7 +613,7 @@ function StudyPassage(props: {
         {displayError && <p role="alert">{displayError}</p>}
         <CompareSelect shown={first?.translationId ?? translationId} choice={compareChoice} translations={translationIds} onChoose={chooseCompare} />
       </header>
-      {props.children}
+      {props.transport}
       <article className="passage" aria-busy={text.kind === 'loading'}>
         {text.kind === 'unavailable' && <p role="status">{text.message}</p>}
         {text.kind === 'ready' && text.fallback && <p className="player-note">{text.fallback}</p>}
@@ -607,6 +634,7 @@ function StudyPassage(props: {
           {next ? `${bookById(next.bookId)!.name} ${next.chapter}` : 'Next'} ›
         </button>
       </nav>
+      {props.children}
     </>
   );
 }

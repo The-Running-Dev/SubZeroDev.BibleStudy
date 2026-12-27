@@ -1,11 +1,16 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect } from 'react';
 import type { ChapterView } from '../shared/api.ts';
 import { pairVerses } from './compare.ts';
+import { followVerse } from './follow.ts';
 
 // With `second`, each verse is a row holding both translations; headings and footnotes stay the first one's.
 // `onTap` makes each verse a button (the shared manual verse marker).
 export function Passage(props: { chapter: ChapterView; second?: ChapterView; marked: (verse: number) => boolean; playing: number | null; onTap?: (verse: number) => void }) {
   const { chapter, second } = props;
+  const { playing } = props;
+  useEffect(() => {
+    if (playing !== null) followVerse(playing);
+  }, [playing]);
   const rows = second ? pairVerses(chapter, second) : chapter.verses.map((v) => ({ number: v.number, first: v.text, second: null }));
   return (
     <>

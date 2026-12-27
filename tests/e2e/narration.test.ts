@@ -65,6 +65,18 @@ const playingVerse = () => page.evaluate(() => document.querySelector('.verse.pl
 async function expectPlaying(id: string | null): Promise<void> {
   await page.waitForFunction((expected) => (document.querySelector('.verse.playing')?.id ?? null) === expected, id, { timeout: 5000 });
 }
+// The element is wholly inside the window.
+async function expectOnScreen(selector: string): Promise<void> {
+  const handle = await page.locator(selector).elementHandle();
+  await page.waitForFunction(
+    (element) => {
+      const box = element!.getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= window.innerHeight;
+    },
+    handle,
+    { timeout: 5000 },
+  );
+}
 const jump = async (text: string) => {
   await page.getByLabel('Reference').fill(text);
   await page.getByRole('button', { name: 'Go', exact: true }).click();
@@ -131,6 +143,31 @@ describe('the chapter player', () => {
     assert.ok(Math.abs(stoppedAt - starts[17]) <= 0.25, `stopped at ${stoppedAt}, verse 18 starts at ${starts[17]}`);
     assert.ok(Math.max(...samples) < starts[17] + 0.25);
     assert.equal(await playingVerse(), 'v-17', 'the last verse of the range stays highlighted');
+  });
+
+  test('the page follows the verse being read down the chapter', async () => {
+    await chooseSouer();
+    await page.evaluate((seconds) => {
+      const audio = document.querySelector('audio')!;
+      audio.currentTime = seconds;
+      return audio.play();
+    }, starts[23] + 0.2);
+    await expectPlaying('v-24');
+    await expectOnScreen('#v-24');
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('audio')!.paused);
+  });
+
+  test('a jump to a range keeps its Play button on screen, and the narrator stays across chapters', async () => {
+    await chooseSouer();
+    await jump('Romans 1:28-29');
+    await expectOnScreen('#v-28');
+    await expectOnScreen('button:text-is("Play Romans 1:28–29")');
+    await jump('Romans 2');
+    await page.waitForFunction(() => document.querySelector('[data-testid="reference"]')!.textContent === 'Romans 2');
+    await jump('Romans 1');
+    await page.locator('audio').waitFor({ state: 'attached' });
+    assert.equal(await page.getByLabel('Narrator').inputValue(), 'souer');
   });
 
   test('S3.6 a recording without verified timing plays the whole chapter, says verse following is unavailable, and offers no range play', async () => {

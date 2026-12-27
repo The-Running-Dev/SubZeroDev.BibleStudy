@@ -39,6 +39,10 @@ export function Reader(props: { groupId: string | null; userId: string }) {
   const [entry, setEntry] = useState('');
   const [entryError, setEntryError] = useState<string | null>(null);
   const [playing, setPlaying] = useState<number | null>(null);
+  // Kept here: the player leaves the page while the next chapter loads.
+  const [narratorId, setNarratorId] = useState<string | null>(null);
+  // Where the player puts the buttons that must stay on screen.
+  const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
   const [personal, setPersonal] = useState<Personal>({ notes: [], soloPosition: null, conflicts: [] });
   const notes = personal.notes;
   // Whether the saved position has come back; until then nothing is saved, so ROM 1 never overwrites it.
@@ -246,7 +250,7 @@ export function Reader(props: { groupId: string | null; userId: string }) {
 
   return (
     <>
-      <header className="reader-bar">
+      <header className="reader-bar" data-sticky>
         <h1 aria-live="polite" data-testid="reference">
           {formatReference(at)}
         </h1>
@@ -286,9 +290,10 @@ export function Reader(props: { groupId: string | null; userId: string }) {
           <button type="submit">Go</button>
         </form>
         {entryError && <p role="alert">{entryError}</p>}
+        <div className="player-row bar-slot" ref={setBarSlot} />
       </header>
 
-      {shown && <Player translation={translation} at={at} verseCount={shown.verseCount} onVerse={setPlaying} device={device ?? undefined} />}
+      {shown && <Player translation={translation} at={at} verseCount={shown.verseCount} onVerse={setPlaying} narratorId={narratorId} onNarrator={setNarratorId} barSlot={barSlot} device={device ?? undefined} />}
       {shown && (
         <Download userId={props.userId} at={{ translationId, bookId: at.bookId, chapter: at.chapter }} narrated={translation?.narration.state === 'available'} fromDevice={device !== null} />
       )}
