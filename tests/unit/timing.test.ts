@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deriveStarts, type TimingFile } from '../../src/server/content/timing.ts';
-import { matchVerses, tokens } from '../../tools/align/match.ts';
+import { byNumber, matchVerses, tokens } from '../../tools/align/match.ts';
 
 const verses = ['Paul, a servant of Christ Jesus,', 'the gospel He promised beforehand', 'regarding His Son, non-Greeks'];
 const heard = (text: string) => text.split(' ').map((word, i) => ({ word, start: i }));
@@ -19,6 +19,17 @@ test('a verse whose opening was missed has no start, however many later words ma
 
 test('tokens ignore case, punctuation and apostrophes, and split hyphens', () => {
   assert.deepEqual(tokens('God’s “non-Greeks,” God—'), ['gods', 'non', 'greeks', 'god']);
+});
+
+test('a name the transcript spells differently still counts as the second word', () => {
+  const names = ['Greet Ampliatus, my beloved', 'O the depth'];
+  assert.deepEqual(matchVerses(names, heard('greet Amplius my beloved oh the depth')).starts, [0, 4]);
+  assert.deepEqual(matchVerses(names, heard('greet the my beloved oh the depth')).starts, [null, 4]);
+});
+
+test('a verse number the translation leaves out gets a start just before the next verse', () => {
+  assert.deepEqual(byNumber([1, 3], [2, 9]), [2, 8.99, 9]);
+  assert.deepEqual(byNumber([1, 3], [2, null]), [2, null, null]);
 });
 
 function file(a: (number | null)[], b: (number | null)[], c: (number | null)[], overrides: Record<string, number> = {}): TimingFile {

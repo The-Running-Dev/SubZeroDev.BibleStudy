@@ -533,7 +533,7 @@ A **verse start** is the onset of the verse's first spoken word.
 
 - **Text.** A small Node step fetches each chapter from AO Lab and normalizes it with the importer's own code, so it yields the same `contentSha256` the server stores (I-10).
 - **Transcripts.** Python, with pinned versions, transcribes the recording with three Whisper models (`base.en`, `small.en`, `medium.en`) and word timestamps.
-- **A model's start for a verse** exists only when the verse's first two words match two adjacent transcript words (one word for a one-word verse). The start is the timestamp of the first of them. A later matched word is never used in its place: a verse whose opening was missed has no start.
+- **A model's start for a verse** exists only when the verse's first two words match two adjacent transcript words (one word for a one-word verse). The second may be spelled differently, as names often are, when at most half its letters differ. The start is the timestamp of the first of them. A later matched word is never used in its place: a verse whose opening was missed has no start.
 - **Output.** One timing file per recording, named by the audio's SHA-256: the audio and text hashes, each model's starts and word match, the owner's `overrides`, and the tool and model versions. It holds no chosen starts.
 
 ### Acceptance

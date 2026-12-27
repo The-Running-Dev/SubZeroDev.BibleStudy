@@ -11,8 +11,21 @@ export function tokens(text: string): string[] {
       .normalize('NFKD')
       .toLowerCase()
       .replace(/['’]/g, '')
-      .match(/[\p{L}\p{N}]+/gu) ?? []
+      .match(/[\p{L}\p{N}]+/gu)
+      ?.map((word) => (word === 'oh' ? 'o' : word)) ?? []
   );
+}
+
+// Whether two words are spellings of one spoken word, as a transcript's version of a name is: at most half the
+// letters of the longer one differ.
+function alike(a: string, b: string): boolean {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length] * 2 <= Math.max(a.length, b.length);
 }
 
 // For each chapter word, the transcript word it matches, along a longest common subsequence.
@@ -58,8 +71,21 @@ export function matchVerses(verses: string[], transcript: TranscriptWord[]): Ver
     at += verse.length;
     const first = match[i] ?? null;
     if (verse.length === 0 || first === null) return null;
-    if (verse.length > 1 && match[i + 1] !== first + 1) return null;
+    const second = first + 1;
+    if (verse.length > 1 && match[i + 1] !== second && !(match[i + 1] === null && alike(verse[1], heard[second]?.token ?? ''))) return null;
     return heard[first].start;
   });
   return { starts, wordMatch: words.length ? match.filter((m) => m !== null).length / words.length : 0 };
+}
+
+// Timing has one start per verse number, but a translation can leave a number out (BSB has no Romans 16:24). Such a
+// number gets a start just before the next verse's.
+export function byNumber(numbers: number[], starts: (number | null)[]): (number | null)[] {
+  const all: (number | null)[] = Array.from({ length: numbers[numbers.length - 1] }, () => null);
+  numbers.forEach((number, i) => (all[number - 1] = starts[i]));
+  for (let number = all.length; number >= 1; number--) {
+    const next = all[number];
+    if (!numbers.includes(number)) all[number - 1] = next === null ? null : Math.round((next - 0.01) * 100) / 100;
+  }
+  return all;
 }
