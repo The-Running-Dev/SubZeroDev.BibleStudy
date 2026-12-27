@@ -341,7 +341,7 @@ Evidence: `tests/unit/mail-status.test.ts`, `tests/integration/status.test.ts`, 
 Out of scope: S18 handover repetition, changing delivery/retry/authentication/connector/deployment behavior, resend controls, import management, monitoring subscriptions, paging and unrelated administration. Import manifests remain available through the existing import workflow, outside this slice.
 
 ## S21 — Restore verse highlighting with our own timing
-Status: planned
+Status: implemented; validation recorded in the pull requests and the handover
 Delivers: Romans narration highlights the verse being read again, for both narrators, including on the live site.
 Touches: `tools/align/`, `timings/`, a migration, content import, import CLI, study sessions, unit and integration tests, deploy and handover docs
 Depends on: S3

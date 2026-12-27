@@ -25,12 +25,12 @@ These are account and server settings, so they are the owner's to make. Nothing 
 4. **Import the text** once the stack is up, from the VPS shell:
 
    ```bash
-   docker exec "$(docker ps -q --filter label=com.docker.compose.project=subzerodev-biblestudy --filter label=com.docker.compose.service=biblestudy)" node src/server/content/import-cli.ts --translation BSB
+   docker exec "$(docker ps -q --filter label=com.docker.compose.project=biblestudy --filter label=com.docker.compose.service=biblestudy)" node src/server/content/import-cli.ts --translation BSB
    ```
 5. **Import CSB XML for all signed-in readers.** Ben supplied the scraped XML; it stays outside git and the image. Every signed-in account can read/download imported chapters, without group membership or a configured `OWNER_EMAIL`. `CSB_IMPORTED_ACCESS` is removed; an old value in the stack environment is ignored and may be removed. See [ADR-0004](decisions/0004-shared-imported-csb.md). Copy the folder of `NN-Book.xml` files to the VPS (for example `scp -r bibles/CSB vps:/tmp/CSB`), then copy it into the app, import it, and delete both copies:
 
    ```bash
-   app="$(docker ps -q --filter label=com.docker.compose.project=subzerodev-biblestudy --filter label=com.docker.compose.service=biblestudy)"
+   app="$(docker ps -q --filter label=com.docker.compose.project=biblestudy --filter label=com.docker.compose.service=biblestudy)"
    docker cp /tmp/CSB "$app":/tmp/CSB
    docker exec "$app" node src/server/content/import-cli.ts --translation CSB --from /tmp/CSB
    docker exec -u 0 "$app" rm -rf /tmp/CSB && rm -rf /tmp/CSB
@@ -89,7 +89,7 @@ A run that fails (the database is unreachable, a recording's bytes no longer mat
 The commands below run inside the running `backup` container, from the VPS shell:
 
 ```bash
-BACKUP=$(docker ps -q --filter label=com.docker.compose.project=subzerodev-biblestudy --filter label=com.docker.compose.service=backup)
+BACKUP=$(docker ps -q --filter label=com.docker.compose.project=biblestudy --filter label=com.docker.compose.service=backup)
 # A backup now
 docker exec "$BACKUP" node src/server/platform/backup-cli.ts backup
 # What is on disk
@@ -103,8 +103,8 @@ A restore checks the dump's and every recording's checksum against the manifest 
 Stop the app first, so nothing writes while the database is replaced, then restore from the `backup` container and start everything again:
 
 ```bash
-BACKUP=$(docker ps -q --filter label=com.docker.compose.project=subzerodev-biblestudy --filter label=com.docker.compose.service=backup)
-APP=$(docker ps -q --filter label=com.docker.compose.project=subzerodev-biblestudy --filter label=com.docker.compose.service=biblestudy)
+BACKUP=$(docker ps -q --filter label=com.docker.compose.project=biblestudy --filter label=com.docker.compose.service=backup)
+APP=$(docker ps -q --filter label=com.docker.compose.project=biblestudy --filter label=com.docker.compose.service=biblestudy)
 docker stop "$APP"
 docker exec "$BACKUP" node src/server/platform/backup-cli.ts restore latest   # or a folder name; add --force over existing data
 docker start "$APP"

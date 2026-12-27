@@ -100,6 +100,16 @@ node src/server/content/import-cli.ts --timing-report ROM:1-16 --narrators souer
 ```
 
 The first fetches the recordings, whose text must already be imported. The last exits non-zero unless all 32 are `verified`. The starts were cross-checked between models only, not by ear.
+
+A timing file applies only to the chapter text it was measured against. A refusal that says the text differs means the server's copy is older or newer than that: re-import it with `--translation BSB --books ROM`.
+
+Run on the server on 2026-12-27 at build `d16d926`:
+
+- `--audio ROM:1-16`: succeeded, 24 recordings inserted and 8 unchanged.
+- `--timings`: 10 files applied and 22 refused, because the text dated from 2026-11-03.
+- `--books ROM`: succeeded, 11 chapters updated and 5 unchanged.
+- `--timings` again: succeeded, 22 applied and 10 unchanged.
+- `--timing-report`: all 32 `verified`, one with an override (Romans 4:1, `hays`).
 - The owner's CSB files leave out the 16 New Testament verses that modern texts omit (for example Matthew 17:21); the reader shows those chapters without them.
 - One group per instance. The data model is keyed by group, so a second group needs no migration, but there is no UI for it.
 - The study assistant is the owner's alone and needs their PC on with the connector running.
