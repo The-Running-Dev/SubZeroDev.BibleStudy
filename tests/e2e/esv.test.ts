@@ -40,12 +40,14 @@ test('ESV is selectable and a downloaded chapter reads after a cold browser rest
       await dialog.getByRole('button', { name: 'Download', exact: true }).click();
       await page.getByText('Downloaded — readable offline.').waitFor();
       await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-      // Reader saves the selected translation and place after two seconds.
-      await page.waitForFunction(async () => {
-        const r = await fetch('/api/sync/pull');
-        const p = (await r.json()).soloPosition;
+      // Reader saves the selected translation and place after two seconds. Polled here: waitForFunction takes an
+      // async predicate's promise as true and returns at once.
+      const saved = () => page.evaluate(async () => {
+        const p = (await (await fetch('/api/sync/pull')).json()).soloPosition;
         return p?.translationId === 'ESV' && p.bookId === 'PHM';
       });
+      for (let i = 0; i < 100 && !(await saved()); i++) await page.waitForTimeout(100);
+      assert.ok(await saved(), 'the ESV position was not saved');
       // Refresh once online so the device has also pulled the acknowledged position.
       await page.reload();
       await page.locator('#v-3').waitFor();

@@ -1,0 +1,14 @@
+{
+  "name": "subzerodev-biblestudy-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "subzerodev-platform-ui-masthead": "0.0.5"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
