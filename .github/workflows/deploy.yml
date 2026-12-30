@@ -7,6 +7,11 @@ name: Deploy
 on:
   push:
     branches: [main]
+    # The public site (website/, published by pages.yml) is not part of the app image.
+    paths-ignore:
+      - 'website/**'
+      - '.github/workflows/pages.yml'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
 permissions:
